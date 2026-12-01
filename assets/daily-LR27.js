@@ -336,6 +336,8 @@
     '.lrd-z .l{flex:1;color:var(--text-muted)}.lrd-z.now{background:rgba(249,115,22,.08);border-radius:4px;padding-left:6px}' +
     '.lrd-z .dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px}' +
     '.lrd-todo{margin:0;padding:6px 14px 14px 32px}.lrd-todo li{padding:6px 0;font-size:13.5px;line-height:1.5}' +
+    '.lrd-cols{display:grid;gap:12px}.lrd-col{display:grid;gap:12px;align-content:start;min-width:0}' +
+    '@media(min-width:760px){.lrd-cols{grid-template-columns:1fr 1fr;align-items:start}}' +
     '.lrd-notes{padding:0 14px 12px;font-size:12.5px;color:var(--text-muted);line-height:1.5}'
 
   var root = null, timer = null
@@ -379,12 +381,14 @@
         '<div class="lrd-lvl" style="color:' + as.level.c + '">Risiko-Lage: ' + as.level.l + ' · ' + as.score + '/100</div></div></div>' +
         (as.notes.length ? '<div class="lrd-notes">' + as.notes.map(esc).join(' ') + '</div>' : '') + kpis(o))
 
+      html += '<div class="lrd-cols lrh-span"><div class="lrd-col">'
       html += card('Worauf ich ' + (st.day === 1 ? 'morgen' : 'heute') + ' achte', '<ol class="lrd-todo">' + as.todo.map(function (t) { return '<li>' + t + '</li>' }).join('') +
         '<li>Positionsgröße so wählen, dass ein Stopp-Treffer höchstens 1–2 % des Kontos kostet.</li></ol>')
 
       html += card('Wichtige Zonen · ' + st.coin, zones(o), '<div class="lrh-sub">Liquidations-Cluster (7 Tage, alle Börsen), Vortag, Wochenöffnung und erwartete Tagesspanne.</div>')
     }
 
+    html += (as ? '</div><div class="lrd-col">' : '<div class="lrd-cols lrh-span"><div class="lrd-col">')
     // Zeitplan
     var items = ev.map(function (e) {
       var tag = e.kind === 'macro' ? (e.weight >= 3 ? '<span class="lrd-tag hi">HOCH</span>' : e.weight === 2 ? '<span class="lrd-tag md">MITTEL</span>' : '') :
@@ -402,6 +406,7 @@
       return '<li><span class="lrd-t">' + d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) + '</span><span class="tx">' + esc(e.title) + (e.weight >= 3 ? '<span class="lrd-tag hi">HOCH</span>' : e.weight === 2 ? '<span class="lrd-tag md">MITTEL</span>' : '') + '<small>' + hm(e.t) + ' Uhr · ' + esc(e.text) + '</small></span></li>'
     }).join('') : '<li><span class="tx">Keine großen US-Termine in den nächsten 14 Tagen.</span></li>'
     html += card('Nächste große Termine', '<ul class="lrd-list">' + nextHtml + '</ul>')
+    html += '</div></div>'
 
     html += '<div class="lrh-note lrh-span">Regelbasierte Einschätzung aus Live-Daten von Bybit, Binance und Hyperliquid sowie den offiziellen Terminkalendern von Fed und US-Arbeitsstatistikbehörde (bis ' + MACRO_LAST.split('-').reverse().join('.') + '). ' +
       'Liquidations-Zonen sind Schätzungen. Keine Prognose, keine Anlageberatung.</div>'

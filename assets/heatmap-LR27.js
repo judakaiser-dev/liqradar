@@ -327,7 +327,7 @@
   function drawHeat(ui) {
     var cv = ui.heatCanvas, wrap = ui.heatWrap
     var w = Math.max(280, wrap.clientWidth)
-    var h = Math.round(Math.max(340, Math.min(560, w * 0.95)))
+    var h = w >= 700 ? Math.round(Math.max(380, Math.min(760, window.innerHeight - 330))) : Math.round(Math.max(340, Math.min(560, w * 0.95)))
     var ctx = setupCanvas(cv, w, h)
     var muted = cssVar('--text-muted', '#8a93a6'), hair = cssVar('--hairline', '#1c2333')
     var M = heatModel
@@ -504,7 +504,7 @@
   function drawMap(ui) {
     var cv = ui.mapCanvas, wrap = ui.mapWrap
     var w = Math.max(280, wrap.clientWidth)
-    var h = Math.round(Math.max(300, Math.min(440, w * 0.75)))
+    var h = w >= 700 ? Math.round(Math.max(320, Math.min(560, window.innerHeight * 0.55))) : Math.round(Math.max(300, Math.min(440, w * 0.75)))
     var ctx = setupCanvas(cv, w, h)
     var muted = cssVar('--text-muted', '#8a93a6'), hair = cssVar('--hairline', '#1c2333')
     var M = mapModel
@@ -767,7 +767,8 @@
       var ro = new ResizeObserver(function () { redraw() })
       ro.observe(hw)
       ui.ro = ro
-    } else window.addEventListener('resize', redraw)
+    }
+    window.addEventListener('resize', function () { if (current) redraw() })
 
     renderControls()
     redraw()

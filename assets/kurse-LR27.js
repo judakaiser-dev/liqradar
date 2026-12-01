@@ -166,6 +166,12 @@
     '.lrk-kv div{padding:8px 10px;border:1px solid var(--hairline);border-radius:8px;font-size:11.5px;color:var(--text-muted)}' +
     '.lrk-kv b{display:block;margin-top:2px;font-size:13px;color:var(--text);font-variant-numeric:tabular-nums}' +
     '.lrk-btns{display:flex;gap:8px;margin-top:8px}.lrk-btns a{flex:1;text-align:center;padding:9px;border-radius:8px;border:1px solid var(--hairline);color:var(--live);font-size:13px;font-weight:600;text-decoration:none}' +
+    '.lrk-wide{display:none!important}' +
+    '@media(min-width:720px){.lrk-in{max-width:1280px}.lrk-narrow{display:none!important}.lrk-wide{display:block!important}' +
+    '.lrk-head,.lrk-row{grid-template-columns:30px minmax(140px,1fr) 118px 70px 74px 74px 104px 100px;gap:10px}' +
+    '.lrk-row{padding:8px 4px}.lrk-head span.r{text-align:right;color:var(--text-muted);font-weight:600}' +
+    '.lrk-vol{text-align:right;font-size:13.5px;font-variant-numeric:tabular-nums;color:var(--text-muted)}.lrk-mini{text-align:right}.lrk-mini svg{display:inline-block}' +
+    '.lrk-tile b{font-size:20px}.lrk-bar{justify-content:flex-end}}' +
     '.lrk-note{margin-top:14px;font-size:11.5px;color:var(--text-muted);line-height:1.5}' +
     '.lrk-err{margin-top:10px;font-size:12.5px;color:#fb923c}' +
     '.lrk-empty{padding:30px 0;text-align:center;color:var(--text-muted)}'
@@ -178,6 +184,15 @@
     var pts = arr.map(function (v, i) { return (i / (arr.length - 1) * W).toFixed(1) + ',' + (6 + (1 - (v - min) / rg) * (Hh - 12)).toFixed(1) }).join(' ')
     var col = up ? '#4ade80' : '#f87171'
     return '<svg viewBox="0 0 ' + W + ' ' + Hh + '" preserveAspectRatio="none" aria-label="7-Tage-Verlauf"><polyline points="0,' + Hh + ' ' + pts + ' ' + W + ',' + Hh + '" fill="' + col + '" fill-opacity=".08" stroke="none"/><polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>'
+  }
+
+  function miniSpark(arr, up) {
+    if (!arr || arr.length < 2) return ''
+    var W = 96, Hh = 28, min = Infinity, max = -Infinity
+    arr.forEach(function (v) { if (v < min) min = v; if (v > max) max = v })
+    var rg = max - min || 1
+    var pts = arr.map(function (v, i) { return (i / (arr.length - 1) * W).toFixed(1) + ',' + (2 + (1 - (v - min) / rg) * (Hh - 4)).toFixed(1) }).join(' ')
+    return '<svg viewBox="0 0 ' + W + ' ' + Hh + '" width="96" height="28" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="' + (up ? '#4ade80' : '#f87171') + '" stroke-width="1.5"/></svg>'
   }
 
   function detail(r) {
@@ -201,18 +216,23 @@
     var cur = st.cur, html = ''
     var arrow = function (k) { return st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : '' }
     html += '<div class="lrk-head"><button type="button" data-s="rank">#' + arrow('rank') + '</button><button type="button" data-s="mcap">Marktkapitalisierung' + arrow('mcap') + '</button>' +
-      '<button type="button" class="r" data-s="price">Preis' + arrow('price') + '</button><button type="button" class="r" data-s="chg">' + PER_LABEL[st.per] + arrow('chg') + '</button></div>'
+      '<button type="button" class="r" data-s="price">Preis' + arrow('price') + '</button><button type="button" class="r lrk-narrow" data-s="chg">' + PER_LABEL[st.per] + arrow('chg') + '</button>' +
+      '<button type="button" class="r lrk-wide" data-s="c1h">1 Std.' + arrow('c1h') + '</button><button type="button" class="r lrk-wide" data-s="c24h">24 Std.' + arrow('c24h') + '</button>' +
+      '<button type="button" class="r lrk-wide" data-s="c7d">7 Tage' + arrow('c7d') + '</button><button type="button" class="r lrk-wide" data-s="vol">Volumen 24 Std.' + arrow('vol') + '</button><span class="r lrk-wide">Verlauf 7 Tage</span></div>'
     var rows = (st.rows || []).slice()
     var q = st.q.trim().toLowerCase()
     if (q) rows = rows.filter(function (r) { return r.sym.toLowerCase().indexOf(q) >= 0 || r.name.toLowerCase().indexOf(q) >= 0 })
-    var key = function (r) { return st.sort === 'rank' ? r.rank : st.sort === 'mcap' ? -r.mcap : st.sort === 'price' ? -r.price : -(r.ch[st.per] == null ? -1e9 : r.ch[st.per]) }
+    var PK = { chg: st.per, c1h: '1h', c24h: '24h', c7d: '7d' }
+    var key = function (r) { if (PK[st.sort]) { var v = r.ch[PK[st.sort]]; return -(v == null ? -1e9 : v) } return st.sort === 'rank' ? r.rank : st.sort === 'mcap' ? -r.mcap : st.sort === 'vol' ? -(r.vol || 0) : -r.price }
     rows.sort(function (a, b) { return (key(a) - key(b)) * st.dir })
     if (!st.rows) html += '<div class="lrk-empty">Lade Kurse …</div>'
     else if (!rows.length) html += '<div class="lrk-empty">Kein Treffer für „' + esc(st.q) + '“.</div>'
     rows.forEach(function (r) {
       html += '<div class="lrk-row" data-id="' + esc(r.id) + '"><span class="lrk-rk">' + (r.rank || '–') + '</span>' +
         '<span class="lrk-coin"><img src="' + esc(r.img) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'"><div><b>' + esc(r.sym) + '</b><small>' + big(r.mcap, cur) + '</small></div></span>' +
-        '<span class="lrk-px">' + price(r.price, cur) + '</span>' + chg(r.ch[st.per]) + '</div>'
+        '<span class="lrk-px">' + price(r.price, cur) + '</span>' + chg(r.ch[st.per]).replace('class="lrk-chg', 'class="lrk-narrow lrk-chg') +
+        chg(r.ch['1h']).replace('class="lrk-chg', 'class="lrk-wide lrk-chg') + chg(r.ch['24h']).replace('class="lrk-chg', 'class="lrk-wide lrk-chg') + chg(r.ch['7d']).replace('class="lrk-chg', 'class="lrk-wide lrk-chg') +
+        '<span class="lrk-wide lrk-vol">' + big(r.vol, cur) + '</span><span class="lrk-wide lrk-mini">' + miniSpark(r.spark, (r.ch['7d'] || 0) >= 0) + '</span></div>'
       if (st.open === r.id) html += detail(r)
     })
     return html
@@ -243,7 +263,7 @@
     // Suche + Leiste
     html += '<div class="lrk-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
       '<input id="lrk-q" type="search" inputmode="search" autocomplete="off" placeholder="Krypto-Name oder Abkürzung suchen" value="' + esc(st.q) + '"></div>'
-    html += '<div class="lrk-bar"><select class="lrk-sel" id="lrk-per" aria-label="Zeitraum der Veränderung">' +
+    html += '<div class="lrk-bar"><select class="lrk-sel lrk-narrow" id="lrk-per" aria-label="Zeitraum der Veränderung">' +
       Object.keys(PER_LABEL).map(function (k) { return '<option value="' + k + '"' + (k === st.per ? ' selected' : '') + '>' + PER_LABEL[k] + '</option>' }).join('') + '</select>' +
       '<div class="lrk-cur"><button type="button" data-c="usd" class="' + (cur === 'usd' ? 'on' : '') + '">USD</button><button type="button" data-c="eur" class="' + (cur === 'eur' ? 'on' : '') + '">EUR</button></div></div>'
     if (st.err) html += '<div class="lrk-err">' + esc(st.err) + '</div>'
