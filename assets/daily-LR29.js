@@ -179,6 +179,7 @@
       daily: A.fetchCandles('bybit', coin, '1d', 60),
       bnFund: J('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=' + sym),
       bnInfo: J('https://fapi.binance.com/fapi/v1/fundingInfo'),
+      opts: (coin === 'BTC' || coin === 'ETH') ? J('https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=' + coin + '&kind=option') : Promise.resolve(null),
     }
     A.EXCHANGES.forEach(function (e) { jobs['lv_' + e.key] = A.fetchCandles(e.key, coin, tf7.iv, cols * 2) })
     var keys = Object.keys(jobs)
@@ -217,6 +218,33 @@
     }
     o.funding = fr.length ? fr.reduce(function (a, b) { return a + b }, 0) / fr.length * 100 : null // % je 8 h (normiert)
     o.fundSrc = src.join(', ')
+    // Optionen (Deribit): Open Interest je Verfall, Put/Call, Max Pain
+    var ol = r.opts && r.opts.result
+    if (Array.isArray(ol) && ol.length) {
+      var MON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 }
+      var byExp = {}
+      ol.forEach(function (x) {
+        var m = /^[A-Z]+-(\d{1,2})([A-Z]{3})(\d{2})-(\d+(?:\.\d+)?)-([CP])$/.exec(x.instrument_name || '')
+        if (!m || !(MON[m[2]] >= 0)) return
+        var ts = Date.UTC(2000 + +m[3], MON[m[2]], +m[1], 8)
+        var e = byExp[ts] || (byExp[ts] = { ts: ts, strikes: {}, call: 0, put: 0 })
+        var k = +m[4], oi = +x.open_interest || 0
+        var sk = e.strikes[k] || (e.strikes[k] = { c: 0, p: 0 })
+        if (m[5] === 'C') { sk.c += oi; e.call += oi } else { sk.p += oi; e.put += oi }
+      })
+      var now = Date.now()
+      o.opts = Object.keys(byExp).map(function (t) { return byExp[t] }).filter(function (e) { return e.ts > now && e.call + e.put > 0 })
+        .sort(function (a, b) { return a.ts - b.ts }).slice(0, 5).map(function (e) {
+          var ks = Object.keys(e.strikes).map(Number).sort(function (a, b) { return a - b })
+          var best = null
+          ks.forEach(function (S) {
+            var pain = 0
+            ks.forEach(function (K) { var z = e.strikes[K]; pain += z.c * Math.max(0, S - K) + z.p * Math.max(0, K - S) })
+            if (!best || pain < best.pain) best = { S: S, pain: pain }
+          })
+          return { ts: e.ts, call: e.call, put: e.put, pc: e.call ? e.put / e.call : null, maxPain: best ? best.S : null }
+        })
+    }
     // Open Interest 24 h
     var oiL = r.oi && r.oi.result && r.oi.result.list
     if (oiL && oiL.length >= 25) o.oiCh = (+oiL[0].openInterest / +oiL[24].openInterest - 1) * 100
@@ -431,6 +459,7 @@
       html += '<div class="lrd-cols lrh-span"><div class="lrd-col">'
       html += card('Beobachtungspunkte (regelbasiert)', '<ol class="lrd-todo">' + as.todo.map(function (t) { return '<li>' + t + '</li>' }).join('') + '</ol>')
 
+      html += optCard(o)
       html += card('Wichtige Zonen · ' + st.coin, zones(o), '<div class="lrh-sub">Modell-Zonen aus Kerzen von Binance, Bybit, Hyperliquid (7 Tage, Schätzung, nicht validiert), Vortag, Wochenöffnung, Ø-Tagesspanne.</div>')
     }
 
@@ -476,6 +505,20 @@
     if (o.longShare != null) out += k('Konten mit Long (Bybit)', nf1.format(o.longShare) + ' %', 'Anteil der Konten, nicht des Volumens')
     if (o.ch7 != null) out += k('7 Tage', pct(o.ch7), o.sma20 ? (P > o.sma20 ? 'über' : 'unter') + ' 20-Tage-Schnitt' : '', o.ch7 >= 0 ? 'pos' : 'neg')
     return out + '</div>'
+  }
+
+  function optCard(o) {
+    if (!o.opts || !o.opts.length) return ''
+    var A = api(), P = o.price, nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 })
+    var rows = o.opts.map(function (e) {
+      var d = new Date(e.ts), days = Math.max(0, Math.round((e.ts - Date.now()) / D))
+      var dist = e.maxPain && P ? (e.maxPain / P - 1) * 100 : null
+      return '<div class="lrd-z"><span class="p" style="min-width:70px">' + d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + '</span>' +
+        '<span class="l">in ' + days + ' T. · Calls ' + nf0.format(e.call) + ' / Puts ' + nf0.format(e.put) + ' ' + st.coin + ' · P/C ' + (e.pc != null ? nf2.format(e.pc) : '–') + '</span>' +
+        '<span class="d">' + (e.maxPain ? A.fmtPrice(e.maxPain, P) + (dist != null ? '<br><small style="color:var(--text-muted)">' + pct(dist) + '</small>' : '') : '–') + '</span></div>'
+    }).join('')
+    return card('Optionen · Deribit · ' + st.coin, '<div class="lrd-zones">' + rows + '</div><div class="lrd-notes">Open Interest in ' + st.coin + ' je Verfall (08:00 UTC). P/C = Put- zu Call-Open-Interest. Rechts: Max Pain = Preis, bei dem Optionskäufer zum Verfall insgesamt am wenigsten erhalten würden — kein Kursziel. Quelle: Deribit Public API.</div>',
+      '<div class="lrh-sub">Nächste Verfallstermine.</div>')
   }
 
   function zones(o) {

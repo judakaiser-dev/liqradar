@@ -79,7 +79,7 @@
     var off = !n.on
     html += section('lrs-notify', 'Mitteilungen',
       '<div class="lrs-note" style="margin-top:0">Status: ' + stHtml + '</div>' +
-      row('Mitteilungen', 'Bei Alarmen im Modus „Bybit Live“ — nur solange die App geöffnet ist bzw. im Hintergrund noch läuft.', sw('on', n.on)) +
+      row('Mitteilungen', 'Bei Alarmen im Modus „Live“ — nur solange die App geöffnet ist bzw. im Hintergrund noch läuft.', sw('on', n.on)) +
       row('Wal-Alarme', 'Einzelne große Liquidation ab der gewählten Größe (höchstens alle 2 Min.).', sw('whale', n.whale, off), off ? 'lrs-dis' : '') +
       row('Schwelle Wal-Alarm', 'in Mio. $', seg('whaleMin', WHALE.map(function (v) { return [v, String(v / 1e6)] }), n.whaleMin), 'wrap' + (off || !n.whale ? ' lrs-dis' : '')) +
       row('Eigene Alarme', 'Deine Regeln aus der Glocke 🔔 im Dashboard.', sw('rule', n.rule, off), off ? 'lrs-dis' : '') +
@@ -103,6 +103,7 @@
     try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('liqradar') === 0) { keys++; bytes += (localStorage.getItem(k) || '').length * 2 } } } catch (e) {}
     html += section('lrs-maint', 'Wartung',
       row('Version', 'LIQRADAR v' + esc(api.version) + ' · ' + keys + ' gespeicherte Einträge (' + Math.max(1, Math.round(bytes / 1024)) + ' KB)', '') +
+      row('Live-Liquidationsquellen', (function () { var f = window.__lrLiqFeed; if (!f) return 'Bybit (in der App)'; return 'Bybit · Binance: ' + f.binance.state + (f.binance.count ? ' (' + f.binance.count + ')' : '') + ' · OKX: ' + f.okx.state + (f.okx.count ? ' (' + f.okx.count + ')' : '') + ' — nur im Live-Modus aktiv' })(), '') +
       row('Aktualisierungs-Takt', 'Für Heatmap, Heute, Leiter und Kurse. „Akku sparen“ lädt 5× seltener.', seg('saver', [['0', 'Normal'], ['1', 'Akku sparen']], p.saver ? '1' : '0')) +
       '<div class="lrs-btns"><button type="button" class="lrs-btn pri" data-act="update">App aktualisieren</button></div>' +
       '<div class="lrs-note">Lädt die neueste Version vom Server, ohne deine Daten zu löschen — statt die App schließen und neu öffnen zu müssen.</div>')

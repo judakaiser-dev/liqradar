@@ -1,6 +1,6 @@
 /* LIQRADAR v26 — Mitteilungen (Push-Benachrichtigungen auf dem Gerät)
    Einstellbar unter Setup → Mitteilungen: ein/aus, Wal-Alarme samt Schwelle, eigene Alarme, Ruhezeiten.
-   Mitteilungen kommen nur im Modus „Bybit Live" (keine Simulationsdaten). */
+   Mitteilungen kommen nur im Modus „Live" (keine Simulationsdaten). */
 (function () {
   var WHALE_GAP_MS = 2 * 60 * 1000
   var lastWhale = 0
@@ -78,7 +78,7 @@
       if (a.kind === 'whale') {
         if (!n.whale || now - lastWhale < WHALE_GAP_MS) continue
         lastWhale = now
-        show('🐋 ' + a.title + ' (Bybit)', a.body + ' Beobachtet über Bybit, andere Börsen nicht enthalten.', 'lr-whale')
+        show('🐋 ' + a.title, a.body + ' (Beobachtete Einzel-Liquidation; nicht alle Börsen vollständig erfasst.)', 'lr-whale')
       } else if (n.rule) {
         show('🔔 ' + a.title, a.body, 'lr-rule-' + now + '-' + i)
       }
