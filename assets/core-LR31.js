@@ -1,7 +1,7 @@
 /* LIQRADAR v26 — Grundeinstellungen (wird vor der App geladen) */
 (function () {
   'use strict'
-  var VERSION = '30'
+  var VERSION = '31'
   var KEY = 'liqradar-prefs'
   var DEF = {
     startMode: 'live', // live | sim | last
@@ -10,6 +10,7 @@
     cur: 'usd',
     saver: false,
     notify: { on: true, whale: true, whaleMin: 5e6, rule: true, quiet: false, qFrom: '22:00', qTo: '07:00' },
+    push: { on: false, coins: ['BTC', 'ETH'], whale: true, move: true, movePct: 3, events: true, morning: true },
   }
   function merge(a, b) {
     var o = {}

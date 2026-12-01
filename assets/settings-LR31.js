@@ -52,6 +52,71 @@
   }
 
   var msgs = {}
+
+  var pushState = null
+  var PUSH_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'HYPE', 'ADA', 'LINK', 'AVAX', 'SUI', 'LTC']
+  function pushBlock(p) {
+    var q = p.push, on = pushState === 'on'
+    var st = pushState === 'on' ? '<span class="lrs-st ok">Aktiv ✓</span>' :
+      pushState === 'install' ? '<span class="lrs-st warn">Nur in der installierten App (Home-Bildschirm)</span>' :
+      pushState === 'unsupported' ? '<span class="lrs-st bad">Von diesem Browser nicht unterstützt</span>' :
+      pushState === 'denied' ? '<span class="lrs-st bad">Mitteilungen blockiert</span>' :
+      pushState == null ? '<span class="lrs-st">prüfe …</span>' : '<span class="lrs-st warn">Aus</span>'
+    var dis = on ? '' : ' lrs-dis'
+    var psw = function (k) { return '<button type="button" role="switch" aria-checked="' + (q[k] ? 'true' : 'false') + '" class="lrs-sw' + (q[k] ? ' on' : '') + '" data-psw="' + k + '"' + (on ? '' : ' disabled') + '></button>' }
+    return '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--hairline)">' +
+      '<div class="lrs-note" style="margin-top:0"><b>Push vom Server</b> — kommt auch bei geschlossener App. Status: ' + st + '</div>' +
+      row('Push einschalten', 'Meldet dieses Gerät beim LIQRADAR-Push-Dienst an.', '<button type="button" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" class="lrs-sw' + (on ? ' on' : '') + '" data-act="push-on"></button>') +
+      row('Coins', 'Bis zu 6 — für Wal-Alarme und Kursbewegungen.', '<div class="lrs-seg" style="flex:1 1 100%;min-width:0;max-width:100%">' + PUSH_COINS.map(function (c) { return '<button type="button" data-pcoin="' + c + '" class="' + (q.coins.indexOf(c) >= 0 ? 'on' : '') + '"' + (on ? '' : ' disabled') + '>' + c + '</button>' }).join('') + '</div>', 'wrap' + dis) +
+      row('Große Liquidationen', 'OKX, ab der Wal-Schwelle oben. OKX meldet nur einen Teil aller Liquidationen.', psw('whale'), dis) +
+      row('Starke Kursbewegung', 'Wenn ein Coin innerhalb von 60 Min. die Schwelle überschreitet.', psw('move'), dis) +
+      row('Schwelle Kursbewegung', 'in % über 60 Minuten', '<div class="lrs-seg">' + [2, 3, 5, 8].map(function (v) { return '<button type="button" data-pmove="' + v + '" class="' + (q.movePct === v ? 'on' : '') + '"' + (on ? '' : ' disabled') + '>' + v + '</button>' }).join('') + '</div>', on && q.move ? '' : ' lrs-dis') +
+      row('Termin-Erinnerung', '30 Min. vor Fed-Zinsentscheid, US-Inflation und US-Arbeitsmarktbericht.', psw('events'), dis) +
+      row('Morgen-Überblick', 'Um 08:00 Uhr: BTC/ETH und die Termine des Tages.', psw('morning'), dis) +
+      '<div class="lrs-btns"><button type="button" class="lrs-btn" data-act="push-test"' + (on ? '' : ' disabled') + '>Test-Push vom Server</button></div>' +
+      (msgs.push ? '<div class="lrs-msg' + (msgs.pushErr ? ' err' : '') + '">' + esc(msgs.push) + '</div>' : '') +
+      '<div class="lrs-note">Die Ruhezeiten oben gelten auch hier (in vollen Stunden). Solange Push aktiv ist, kommen Wal-Alarme nur noch vom Server, damit nichts doppelt erscheint. Gespeichert werden nur die Push-Adresse dieses Geräts und diese Einstellungen.</div></div>'
+  }
+  function pushErrText(e) {
+    var m = String(e && e.message || e)
+    return m === 'install' ? 'Auf iPhone/iPad nur in der installierten App: Teilen → „Zum Home-Bildschirm“ und von dort öffnen.' :
+      m === 'denied' ? 'Mitteilungen sind für LIQRADAR blockiert — in den Geräte-Einstellungen erlauben.' :
+      m === 'unsupported' ? 'Dieser Browser unterstützt keinen Push.' : 'Fehler: ' + m
+  }
+  function bindPush(root) {
+    var api = P(), PU = window.__lrPush
+    if (!PU) return
+    var a = root.querySelector('[data-act="push-on"]')
+    if (a) a.addEventListener('click', function () {
+      msgs.push = 'Einen Moment …'; msgs.pushErr = false; render(root)
+      ;(pushState === 'on' ? PU.disable() : PU.enable()).then(function (s) {
+        pushState = s; msgs.push = s === 'on' ? 'Push ist aktiv. Tippe auf „Test-Push vom Server“.' : 'Push ist aus.'; render(root)
+      }, function (e) { msgs.push = pushErrText(e); msgs.pushErr = true; refreshPush(root) })
+    })
+    Array.prototype.forEach.call(root.querySelectorAll('[data-psw]'), function (b) {
+      b.addEventListener('click', function () { var k = b.getAttribute('data-psw'), o = { push: {} }; o.push[k] = !api.get().push[k]; api.set(o); PU.sync(); render(root) })
+    })
+    Array.prototype.forEach.call(root.querySelectorAll('[data-pcoin]'), function (b) {
+      b.addEventListener('click', function () {
+        var c = b.getAttribute('data-pcoin'), list = api.get().push.coins.slice(), i = list.indexOf(c)
+        if (i >= 0) { if (list.length > 1) list.splice(i, 1) } else if (list.length < 6) list.push(c)
+        api.set({ push: { coins: list } }); PU.sync(); render(root)
+      })
+    })
+    Array.prototype.forEach.call(root.querySelectorAll('[data-pmove]'), function (b) {
+      b.addEventListener('click', function () { api.set({ push: { movePct: +b.getAttribute('data-pmove') } }); PU.sync(); render(root) })
+    })
+    var t = root.querySelector('[data-act="push-test"]')
+    if (t) t.addEventListener('click', function () {
+      msgs.push = 'Sende …'; msgs.pushErr = false; render(root)
+      PU.test().then(function () { msgs.push = 'Test-Push verschickt — er sollte gleich ankommen, auch wenn du die App schließt.'; render(root) },
+        function (e) { msgs.push = pushErrText(e); msgs.pushErr = true; render(root) })
+    })
+  }
+  function refreshPush(root) {
+    if (!window.__lrPush) { pushState = 'unsupported'; render(root); return }
+    window.__lrPush.status().then(function (s) { var ch = s !== pushState; pushState = s; if (ch || msgs.pushErr) render(root) })
+  }
   function render(root) {
     var api = P()
     if (!api) { setTimeout(function () { render(root) }, 200); return }
@@ -88,7 +153,7 @@
       '<div class="lrs-btns">' + (ns === 'default' ? '<button type="button" class="lrs-btn pri" data-act="allow">Mitteilungen erlauben</button>' : '') +
       '<button type="button" class="lrs-btn" data-act="test">Test-Mitteilung senden</button></div>' +
       (msgs.notify ? '<div class="lrs-msg">' + esc(msgs.notify) + '</div>' : '') +
-      '<div class="lrs-note">Hinweis: Die App prüft die Daten selbst. Auf iPhone und iPad kommen Mitteilungen nur, solange LIQRADAR geöffnet ist bzw. kurz danach; am Mac auch im Hintergrund, solange die App läuft. Die Wal-Schwelle gilt auch für die Hinweise in der App.</div>')
+      '<div class="lrs-note">Hinweis: Die App prüft die Daten selbst. Auf iPhone und iPad kommen Mitteilungen nur, solange LIQRADAR geöffnet ist bzw. kurz danach; am Mac auch im Hintergrund, solange die App läuft. Die Wal-Schwelle gilt auch für die Hinweise in der App.</div>' + pushBlock(p))
 
     // 3) Geräte-Abgleich
     html += section('lrs-sync', 'Geräte-Abgleich',
@@ -110,6 +175,8 @@
 
     root.innerHTML = html
     bind(root)
+    bindPush(root)
+    if (pushState == null) refreshPush(root)
   }
 
   function applyCoin(c) {
@@ -124,7 +191,7 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-seg] button'), function (b) {
       b.addEventListener('click', function () {
         var name = b.parentNode.getAttribute('data-seg'), v = b.getAttribute('data-v')
-        if (name === 'whaleMin') api.set({ notify: { whaleMin: +v } })
+        if (name === 'whaleMin') { api.set({ notify: { whaleMin: +v } }); window.__lrPush && window.__lrPush.sync() }
         else if (name === 'saver') api.set({ saver: v === '1' })
         else if (name === 'cur') { api.set({ cur: v }); setKey('liqradar-kurse', { cur: v }) }
         else { var o = {}; o[name] = v; api.set(o) }
@@ -144,6 +211,7 @@
         var name = b.getAttribute('data-sw'), o = { notify: {} }
         o.notify[name] = !api.get().notify[name]
         api.set(o)
+        if (name === 'quiet') window.__lrPush && window.__lrPush.sync()
         if (name === 'on' && o.notify.on && window.__lrNotifyApi && window.__lrNotifyApi.status() === 'default') {
           window.__lrNotifyApi.ask().then(function () { render(root) })
         }
@@ -151,7 +219,7 @@
       })
     })
     Array.prototype.forEach.call(root.querySelectorAll('[data-time]'), function (inp) {
-      inp.addEventListener('change', function () { var o = { notify: {} }; o.notify[inp.getAttribute('data-time')] = inp.value; api.set(o) })
+      inp.addEventListener('change', function () { var o = { notify: {} }; o.notify[inp.getAttribute('data-time')] = inp.value; api.set(o); window.__lrPush && window.__lrPush.sync() })
     })
     var act = function (name, fn) { var b = root.querySelector('[data-act="' + name + '"]'); if (b) b.addEventListener('click', fn) }
     act('allow', function () { window.__lrNotifyApi && window.__lrNotifyApi.ask().then(function () { render(root) }) })

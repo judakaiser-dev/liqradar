@@ -3,7 +3,7 @@
    every path returns a real Response or the handler is not called at all.
    Alle Pfade sind relativ zum SW-Scope, damit die App auch in einem
    Unterverzeichnis (z. B. https://host/app/) zuverlässig funktioniert. */
-const CACHE = 'liqradar-v30'
+const CACHE = 'liqradar-v31'
 const ROOT = new URL('./', self.registration.scope).pathname
 
 const OFFLINE_HTML =
@@ -85,16 +85,37 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
-// Tippen auf eine Mitteilung: App in den Vordergrund holen bzw. öffnen
+// Push vom LIQRADAR-Server (auch bei geschlossener App). Jede Nachricht muss sichtbar angezeigt werden.
+self.addEventListener('push', (event) => {
+  let d = {}
+  try { d = event.data ? event.data.json() : {} } catch { d = { body: event.data ? event.data.text() : '' } }
+  const title = d.title || 'LIQRADAR'
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: d.body || '',
+      tag: d.tag ? 'lr-push-' + d.tag : undefined,
+      renotify: !!d.tag,
+      icon: ROOT + 'icons/icon-192.png',
+      badge: ROOT + 'icons/icon-192.png',
+      data: { url: d.url || ROOT },
+    }),
+  )
+})
+
+// Tippen auf eine Mitteilung: App in den Vordergrund holen bzw. öffnen (bei Push direkt im passenden Reiter)
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  const target = (event.notification.data && event.notification.data.url) || ROOT
   event.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       for (const c of all) {
-        if ('focus' in c) return c.focus()
+        if ('focus' in c) {
+          if (target !== ROOT && 'navigate' in c) { try { await c.navigate(target) } catch {} }
+          return c.focus()
+        }
       }
-      return self.clients.openWindow(ROOT)
+      return self.clients.openWindow(target)
     })(),
   )
 })

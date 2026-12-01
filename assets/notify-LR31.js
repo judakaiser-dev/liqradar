@@ -77,6 +77,8 @@
       var a = alerts[i]
       if (a.kind === 'whale') {
         if (!n.whale || now - lastWhale < WHALE_GAP_MS) continue
+        var pp = window.__lrPrefs && window.__lrPrefs.get().push
+        if (pp && pp.on && pp.whale) continue // kommt schon als Server-Push
         lastWhale = now
         show('🐋 ' + a.title, a.body + ' (Beobachtete Einzel-Liquidation; nicht alle Börsen vollständig erfasst.)', 'lr-whale')
       } else if (n.rule) {
