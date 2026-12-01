@@ -130,7 +130,7 @@
         var c = r[1] > 0 ? 'g' : r[1] < 0 ? 'r' : ''
         return '<tr class="' + (r[0] === s.sel ? 'on' : '') + '"><td>' + r[0] + (r[0] >= EST_FROM ? '*' : '') + '</td><td class="' + c + '">' + pct(r[1]) + '</td><td class="' + c + '">' + usd(r[2]) + '</td><td>' + ev(iso, r[0]) + '</td></tr>'
       }).join('') + '</table></details>' +
-      '<div class="lrb-x" style="margin-top:8px">Quelle: IWF World Economic Outlook (Finanzierungssaldo des Gesamtstaats, BIP in US-$). * = IWF-Schätzung/Prognose. Summe inkl. Prognosen bis 2026: ' + usd(sum) + '.</div></div>'
+      '<div class="lrb-x" style="margin-top:8px">Quelle: <a href="https://www.imf.org/external/datamapper/GGXCNL_NGDP@WEO" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">IMF, World Economic Outlook – DataMapper</a>, abgerufen am 15.11.2026 (Finanzierungssaldo des Gesamtstaats, BIP in US-$). * = IWF-Schätzung/Prognose. Summe inkl. Prognosen bis 2026: ' + usd(sum) + '.</div></div>'
     var openDetails = el.querySelector('details') && el.querySelector('details').open
     el.innerHTML = html
     if (openDetails) el.querySelector('details').open = true

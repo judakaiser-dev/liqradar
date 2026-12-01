@@ -425,6 +425,7 @@
   }
 
   function render() {
+    try { renderMini() } catch (e) {}
     if (root && (!root.isConnected || root.id !== 'lr-daily-root')) root = null
     if (!root) return
     var A = api()
@@ -565,9 +566,46 @@
       if (document.visibilityState === 'visible' && (!window.__lrShouldRefresh || window.__lrShouldRefresh('daily', 120e3))) load(false)
     }, 120e3)
   }
+
+  /* ---------- Kurzfassung fürs Dashboard (dieselbe Bewertung wie „Heute“) ---------- */
+  var mini = null, miniTimer = null
+  function renderMini() {
+    if (mini && (!mini.isConnected || mini.id !== 'lr-riskmini-root')) mini = null
+    if (!mini) return
+    var o = st.data, range = dayRange(0), wd = range.date.getDay()
+    var h = '<a href="#/heute" style="display:block;text-decoration:none;color:inherit" aria-label="Tageslage, Details im Reiter Heute">' +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:10px;color:var(--text-muted)"><span>Tageslage ' + esc(st.coin) + '</span><span>Details ›</span></div>'
+    if (!o) {
+      h += '<div style="font-size:11px;color:var(--text-muted);margin-top:4px">' + (st.loading ? 'lädt …' : 'keine Daten') + '</div></a>'
+      mini.innerHTML = h; return
+    }
+    var a = assess(o, eventsFor(range), wd === 0 || wd === 6)
+    var top = a.top < 0 ? null : a.top, L = top == null ? { l: 'unbekannt', c: '#94a3b8' } : LV[top]
+    h += '<div style="font-family:\'JetBrains Mono\',ui-monospace,monospace;font-weight:700;font-size:12px;margin-top:2px;color:' + L.c + '">' + L.l.toUpperCase() + '</div>'
+    h += '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:4px">'
+    a.axes.forEach(function (x) {
+      var c = x.v == null ? '#94a3b8' : LV[x.v].c, w = x.v == null ? 0 : (x.v + 1) * 25
+      h += '<div title="' + esc(x.n + ': ' + (x.v == null ? 'unbekannt' : LV[x.v].l)) + '"><div style="font-size:9px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(x.n) + '</div>' +
+        '<div style="height:5px;border-radius:3px;background:var(--panel-2);overflow:hidden;margin-top:2px"><div style="height:100%;width:' + w + '%;background:' + c + '"></div></div></div>'
+    })
+    h += '</div></a>'
+    mini.innerHTML = h
+  }
+  function mountMini(el) {
+    mini = el
+    if (!st.data && !st.loading) load(false); else renderMini()
+    clearInterval(miniTimer)
+    miniTimer = setInterval(function () {
+      if (!mini || !mini.isConnected) { clearInterval(miniTimer); mini = null; return }
+      if (root && root.isConnected) return
+      if (document.visibilityState === 'visible' && (!window.__lrShouldRefresh || window.__lrShouldRefresh('daily-mini', 300e3))) load(false)
+    }, 300e3)
+  }
   function scan() {
     var el = document.getElementById('lr-daily-root')
     if (el && !el.getAttribute('data-lrd')) { el.setAttribute('data-lrd', '1'); mount(el) }
+    var m = document.getElementById('lr-riskmini-root')
+    if (m && !m.getAttribute('data-lrd')) { m.setAttribute('data-lrd', '1'); mountMini(m) }
   }
   function start() { scan(); new MutationObserver(scan).observe(document.body, { childList: true, subtree: true }) }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
