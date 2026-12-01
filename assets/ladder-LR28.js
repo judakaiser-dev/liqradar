@@ -54,7 +54,7 @@
         if (!c || !c.length) return
         if (P == null) P = c[c.length - 1].c
         used.push(A.EXCHANGES[i].label)
-        act = act.concat(A.activeLevels(A.buildLevels(c, tf)))
+        act = act.concat(A.activeLevels(A.buildLevels(c, tf, A.EXCHANGES[i].key, coin)))
       })
       st.loading = false; st.at = new Date()
       if (P == null) { st.data = { err: true }; render(); return }
@@ -73,20 +73,21 @@
     })
   }
 
-  function explain(row, P) {
+  function relIdx(v, max) { return max ? Math.round(v / max * 100) : 0 }
+  function explain(row, P, max) {
     var A = api(), coin = st.coin
-    if (row.s > 0) return 'Steigt ' + coin + ' um ' + row.s + ' % auf <b>' + A.fmtPrice(row.p, P) + ' $</b>, werden geschätzt <b class="u" style="color:#f87171">' + A.fmtUsd(row.v) + '</b> an Short-Positionen zwangsgeschlossen. Diese Zwangskäufe können den Anstieg zusätzlich antreiben.'
-    return 'Fällt ' + coin + ' um ' + Math.abs(row.s) + ' % auf <b>' + A.fmtPrice(row.p, P) + ' $</b>, werden geschätzt <b style="color:#4ade80">' + A.fmtUsd(row.v) + '</b> an Long-Positionen zwangsgeschlossen. Diese Zwangsverkäufe können den Rückgang zusätzlich verstärken.'
+    var lv = relIdx(row.v, max)
+    if (row.s > 0) return 'Bis ' + coin + ' = <b>' + A.fmtPrice(row.p, P) + ' $</b> (+' + row.s + ' %) liegen laut Modell Short-Niveaus mit Index <b style="color:#f87171">' + lv + '</b> (100 = höchster Wert dieser Leiter). Würden sie ausgelöst, wären das Zwangskäufe. Schätzung, nicht validiert.'
+    return 'Bis ' + coin + ' = <b>' + A.fmtPrice(row.p, P) + ' $</b> (−' + Math.abs(row.s) + ' %) liegen laut Modell Long-Niveaus mit Index <b style="color:#4ade80">' + lv + '</b> (100 = höchster Wert dieser Leiter). Würden sie ausgelöst, wären das Zwangsverkäufe. Schätzung, nicht validiert.'
   }
 
   function summary(d) {
-    var A = api(), coin = st.coin
+    var A = api()
     var u5 = d.up[4].v, d5 = d.dn[4].v
     var html
-    if (u5 > d5 * 1.15) html = '<b class="u">Mehr Druck nach oben.</b> Über dem Kurs liegen ' + nf1.format(u5 / Math.max(d5, 1)) + '× mehr Short-Liquidationen als darunter Long-Liquidationen. Steigt ' + coin + ', können Zwangskäufe den Anstieg beschleunigen.'
-    else if (d5 > u5 * 1.15) html = '<b class="d">Mehr Druck nach unten.</b> Unter dem Kurs liegen ' + nf1.format(d5 / Math.max(u5, 1)) + '× mehr Long-Liquidationen als darüber Short-Liquidationen. Fällt ' + coin + ', können Zwangsverkäufe den Rückgang beschleunigen.'
-    else html = '<b>Ausgeglichen.</b> Ober- und unterhalb des Kurses liegen ähnlich viele Liquidationen — keine Seite ist deutlich im Vorteil.'
-    // größter Sprung
+    if (u5 > d5 * 1.15) html = '<b class="u">Mehr geschätzte Niveaus oberhalb</b> des Kurses (Faktor ' + nf1.format(u5 / Math.max(d5, 1)) + ' im Bereich ±5 %).'
+    else if (d5 > u5 * 1.15) html = '<b class="d">Mehr geschätzte Niveaus unterhalb</b> des Kurses (Faktor ' + nf1.format(d5 / Math.max(u5, 1)) + ' im Bereich ±5 %).'
+    else html = '<b>Ober- und unterhalb ähnlich viele geschätzte Niveaus.</b>'
     var best = null
     ;[d.up, d.dn].forEach(function (arr) {
       for (var i = 0; i < arr.length; i++) {
@@ -96,8 +97,9 @@
     })
     if (best && best.inc > 0) {
       var from = best.a ? best.a.p : d.P, sgn = best.b.s > 0 ? '+' : '−'
-      html += ' Die meisten Liquidationen warten zwischen <b>' + (best.a ? sgn + Math.abs(best.a.s) : '0') + ' % und ' + sgn + Math.abs(best.b.s) + ' %</b> (' + A.fmtPrice(Math.min(from, best.b.p), d.P) + '–' + A.fmtPrice(Math.max(from, best.b.p), d.P) + ' $) — diese Zone wirkt wie ein Magnet.'
+      html += ' Höchste geschätzte Dichte zwischen <b>' + (best.a ? sgn + Math.abs(best.a.s) : '0') + ' % und ' + sgn + Math.abs(best.b.s) + ' %</b> (' + A.fmtPrice(Math.min(from, best.b.p), d.P) + '–' + A.fmtPrice(Math.max(from, best.b.p), d.P) + ' $).'
     }
+    html += ' <span style="color:var(--text-muted)">Achtung: Das Modell spiegelt teils den Kursverlauf der letzten Tage wider und ist nicht gegen echte Liquidationen geprüft.</span>'
     return html
   }
 
@@ -109,7 +111,7 @@
     var coins = A ? A.COINS : ['BTC']
     var html = '<div class="lrl"><div class="lrl-top"><select class="lrl-sel" aria-label="Coin für die Liquidations-Leiter">' +
       coins.map(function (c) { return '<option' + (c === st.coin ? ' selected' : '') + '>' + c + '</option>' }).join('') + '</select>' +
-      '<span class="lrl-live"><i></i>LIVE · 7 TAGE · ' + (d && d.used ? d.used.join(', ').toUpperCase() : 'BINANCE, BYBIT, HYPERLIQUID') +
+      '<span class="lrl-live"><i></i>MODELL · 7 TAGE · KERZEN ' + (d && d.used ? d.used.join(', ').toUpperCase() : 'BINANCE, BYBIT, HYPERLIQUID') +
       (st.at ? ' · ' + pad2(st.at.getHours()) + ':' + pad2(st.at.getMinutes()) : '') + '</span></div>'
     if (!d || d.err) {
       html += '<div class="lrl-exp" style="padding:16px 0;color:var(--text-muted)">' + (st.loading || !d ? 'Lade Live-Daten …' : 'Live-Daten gerade nicht erreichbar.') + '</div></div>'
@@ -119,17 +121,19 @@
     d.up.concat(d.dn).forEach(function (r) { if (r.v > max) max = r.v })
     function row(r, idx) {
       var cls = r.s > 0 ? 'u' : 'd', w = max ? Math.max(2, r.v / max * 100) : 0
-      return '<div class="lrl-row' + (st.sel === r.s ? ' on' : '') + '" data-s="' + r.s + '"><span class="lrl-pct ' + cls + '">' + (r.s > 0 ? '+' : '−') + Math.abs(r.s) + ' %</span>' +
+      return '<div class="lrl-row' + (st.sel === r.s ? ' on' : '') + '" data-s="' + r.s + '"><span class="lrl-pct ' + cls + '">' + (r.s > 0 ? '▲ +' : '▼ −') + Math.abs(r.s) + ' %</span>' +
         '<span class="lrl-px">' + A.fmtPrice(r.p, d.P) + '</span><span class="lrl-bar"><span class="' + cls + '" style="width:' + w.toFixed(1) + '%"></span></span>' +
-        '<span class="lrl-amt">' + A.fmtUsd(r.v).replace(' $', '') + '</span></div>'
+        '<span class="lrl-amt">' + relIdx(r.v, max) + '</span></div>'
     }
     html += '<div class="lrl-sum">' + summary(d) + '</div>'
     html += '<div class="lrl-rows">' + d.up.slice().reverse().map(row).join('') +
       '<div class="lrl-now"><b>JETZT</b><span><b>' + A.fmtPrice(d.P, d.P) + ' $</b> <span style="color:var(--text-muted);font-size:12px">aktueller ' + st.coin + '-Kurs</span></span></div>' +
       d.dn.map(row).join('') + '</div>'
     var selRow = d.up.concat(d.dn).filter(function (r) { return r.s === st.sel })[0]
-    html += '<div class="lrl-exp">' + (selRow ? explain(selRow, d.P) : '<span style="color:var(--text-muted)">Tippe auf eine Zeile — dann steht hier in einem Satz, was bei dieser Kursbewegung passiert.</span>') + '</div>'
-    html += '<div class="lrl-legend"><span><i style="background:#f87171"></i>Rot = Short-Positionen, verlieren wenn der Kurs <b>steigt</b></span>' +
+    html += '<div class="lrl-exp">' + (selRow ? explain(selRow, d.P, max) : '<span style="color:var(--text-muted)">Tippe auf eine Zeile — dann steht hier in einem Satz, was bei dieser Kursbewegung passiert.</span>') + '</div>'
+    html += '<div class="lrl-legend"><span><i style="background:#f87171"></i>▲ Rot = Short-Niveaus (würden bei steigendem Kurs ausgelöst)</span>' +
+      '<span><i style="background:#4ade80"></i>▼ Grün = Long-Niveaus (würden bei fallendem Kurs ausgelöst)</span>' +
+      '<span>Zahl = Modell-Index (100 = höchster Wert dieser Leiter), summiert bis zur jeweiligen Kursmarke. Geschätzt aus Kerzen und Volumen, keine echten Positionsdaten, nicht validiert. Information, keine Empfehlung.</span></div></div>'
       '<span><i style="background:#4ade80"></i>Grün = Long-Positionen, verlieren wenn der Kurs <b>fällt</b></span>' +
       '<span>Beträge = geschätzte Summe bis zu dieser Kursmarke. Schätzmodell, keine Anlageberatung.</span></div></div>'
     root.innerHTML = html

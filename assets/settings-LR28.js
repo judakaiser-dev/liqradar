@@ -8,7 +8,7 @@
   var EXCLUDE = ['liqradar-lock-cred', 'liqradar-lock-enabled', 'liqradar-owner', 'liqradar-kurse-cache', 'liqradar-install-hint-dismissed']
 
   function P() { return window.__lrPrefs }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] }) }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] }) }
   function setKey(key, patch) {
     try { var o = JSON.parse(localStorage.getItem(key) || '{}'); for (var k in patch) o[k] = patch[k]; localStorage.setItem(key, JSON.stringify(o)) } catch (e) {}
   }
@@ -79,7 +79,7 @@
     var off = !n.on
     html += section('lrs-notify', 'Mitteilungen',
       '<div class="lrs-note" style="margin-top:0">Status: ' + stHtml + '</div>' +
-      row('Mitteilungen', 'Push-Nachrichten bei Alarmen im Modus „Bybit Live“.', sw('on', n.on)) +
+      row('Mitteilungen', 'Bei Alarmen im Modus „Bybit Live“ — nur solange die App geöffnet ist bzw. im Hintergrund noch läuft.', sw('on', n.on)) +
       row('Wal-Alarme', 'Einzelne große Liquidation ab der gewählten Größe (höchstens alle 2 Min.).', sw('whale', n.whale, off), off ? 'lrs-dis' : '') +
       row('Schwelle Wal-Alarm', 'in Mio. $', seg('whaleMin', WHALE.map(function (v) { return [v, String(v / 1e6)] }), n.whaleMin), 'wrap' + (off || !n.whale ? ' lrs-dis' : '')) +
       row('Eigene Alarme', 'Deine Regeln aus der Glocke 🔔 im Dashboard.', sw('rule', n.rule, off), off ? 'lrs-dis' : '') +
@@ -202,10 +202,19 @@
       try {
         var j = JSON.parse(rd.result)
         if (!j || j.app !== 'LIQRADAR' || !j.data || typeof j.data !== 'object') throw new Error('Keine LIQRADAR-Sicherung.')
-        var keys = Object.keys(j.data).filter(function (k) { return k.indexOf('liqradar') === 0 && EXCLUDE.indexOf(k) < 0 && typeof j.data[k] === 'string' })
+        var PLAIN = ['liqradar-theme', 'liqradar-mode-last']
+        var keys = Object.keys(j.data).filter(function (k) {
+          if (!/^liqradar-[a-z0-9-]{1,60}$/.test(k) || EXCLUDE.indexOf(k) >= 0) return false
+          var v = j.data[k]
+          if (typeof v !== 'string' || v.length > 200000) return false
+          if (PLAIN.indexOf(k) >= 0) return /^[a-z]{1,12}$/.test(v)
+          try { JSON.parse(v); return true } catch (e) { return false }
+        })
+        if (keys.length > 300) throw new Error('Zu viele Einträge in der Datei.')
+        var skipped = Object.keys(j.data).length - keys.length
         if (!keys.length) throw new Error('Die Sicherung ist leer.')
         var when = j.created ? new Date(j.created).toLocaleString('de-DE') : 'unbekannt'
-        if (!confirm('Sicherung vom ' + when + ' mit ' + keys.length + ' Einträgen übernehmen?\nDeine aktuellen Alarme, Zeichnungen und Einstellungen auf diesem Gerät werden dabei ersetzt. Die App lädt danach neu.')) return
+        if (!confirm('Sicherung vom ' + when + ' mit ' + keys.length + ' gültigen Einträgen übernehmen?' + (skipped ? ' (' + skipped + ' ungültige werden übersprungen)' : '') + '\nDeine aktuellen Alarme, Zeichnungen und Einstellungen auf diesem Gerät werden dabei ersetzt. Die App lädt danach neu.')) return
         keys.forEach(function (k) { localStorage.setItem(k, j.data[k]) })
         location.reload()
       } catch (e) {

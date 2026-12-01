@@ -170,9 +170,18 @@
 
   /* ---------- Schätzmodell ---------- */
   // liefert Liquidationsniveaus mit Entstehungs- und Auflösungszeitpunkt
-  function buildLevels(candles, tf) {
+  // Hyperliquid erlaubt keine 50x/100x: BTC max. 40x, ETH max. 25x, viele Altcoins max. 10x (Startwerte, nicht kalibriert)
+  function tiersFor(ex, coin) {
+    if (ex !== 'hyperliquid') return TIERS
+    if (coin === 'BTC') return [{ lev: 10, w: 0.35 }, { lev: 25, w: 0.35 }, { lev: 40, w: 0.3 }]
+    if (coin === 'ETH') return [{ lev: 10, w: 0.5 }, { lev: 25, w: 0.5 }]
+    return [{ lev: 3, w: 0.3 }, { lev: 5, w: 0.35 }, { lev: 10, w: 0.35 }]
+  }
+  var HALF_LIFE = 3 * D // fest, unabhängig vom Anzeigezeitraum (Startwert, nicht validiert)
+  function buildLevels(candles, tf, ex, coin) {
+    var tiers = tiersFor(ex, coin || state.coin)
     var ivMs = IV_MS[tf.iv]
-    var halfLife = Math.min(60 * D, Math.max(D, tf.ms * 0.25))
+    var halfLife = HALF_LIFE
     var decayPerCandle = Math.pow(0.5, ivMs / halfLife)
     var lp = [], la = [], ls = [], lb = [], ld = [] // Preis, Betrag, Seite(1 Long / -1 Short), geboren(t), aufgelöst(t|0)
     var aliveLong = [], aliveShort = []
@@ -197,8 +206,8 @@
       var base = (k.h + k.l + k.c) / 3
       var notional = (k.qv || 0) * FRESH
       if (!(notional > 0)) continue
-      for (var t = 0; t < TIERS.length; t++) {
-        var lev = TIERS[t].lev, amt = notional * TIERS[t].w * 0.5
+      for (var t = 0; t < tiers.length; t++) {
+        var lev = tiers[t].lev, amt = notional * tiers[t].w * 0.5
         var idL = lp.length
         lp.push(base * (1 - 1 / lev + MMR)); la.push(amt); ls.push(1); lb.push(k.t); ld.push(0)
         aliveLong.push(idL)
@@ -429,7 +438,7 @@
       ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1
       ctx.beginPath(); ctx.moveTo(hv.x, y0); ctx.lineTo(hv.x, y0 + ch); ctx.moveTo(x0, hv.y); ctx.lineTo(x0 + cw, hv.y); ctx.stroke()
       var k2 = M.vis[colI]
-      var lines = [fmtDateTime(k2.t), 'Preis ' + fmtPrice(hp, M.last), 'Liq. ≈ ' + fmtUsd(val), 'Kerze S ' + fmtPrice(k2.c, M.last)]
+      var lines = [fmtDateTime(k2.t), 'Preis ' + fmtPrice(hp, M.last), 'Modell-Dichte ' + Math.round(Math.min(1, val / M.vmax) * 100), 'Kerze S ' + fmtPrice(k2.c, M.last)]
       tooltip(ctx, lines, hv.x, hv.y, x0, y0, cw, ch)
     }
   }
@@ -473,7 +482,7 @@
     var P = ref[ref.length - 1].c
     var lo = P * (1 - tf.range), hi = P * (1 + tf.range)
     var bins = 90
-    var per = {}, any = false
+    var per = {}, any = false, totL = new Float64Array(bins), totS = new Float64Array(bins)
     EXCHANGES.forEach(function (e) {
       var d = state.mapData[e.key]
       if (!d || !d.levels) return
@@ -483,7 +492,9 @@
       for (var i = 0; i < act.length; i++) {
         var p = act[i].p
         if (p < lo || p >= hi) continue
-        arr[Math.floor((p - lo) / (hi - lo) * bins)] += act[i].a
+        var bi = Math.floor((p - lo) / (hi - lo) * bins)
+        arr[bi] += act[i].a
+        if (act[i].s === 1) totL[bi] += act[i].a; else totS[bi] += act[i].a
       }
       per[e.key] = arr
     })
@@ -493,11 +504,11 @@
     var pBin = Math.floor((P - lo) / (hi - lo) * bins)
     var cumL = new Float64Array(bins), cumS = new Float64Array(bins)
     var acc = 0
-    for (var i = pBin; i >= 0; i--) { acc += tot[i]; cumL[i] = acc }
+    for (var i = pBin; i >= 0; i--) { acc += totL[i]; cumL[i] = acc }
     acc = 0
-    for (var j = pBin; j < bins; j++) { acc += tot[j]; cumS[j] = acc }
+    for (var j = pBin; j < bins; j++) { acc += totS[j]; cumS[j] = acc }
     var longTotal = 0, shortTotal = 0
-    for (var q = 0; q < bins; q++) { if (q <= pBin) longTotal += tot[q]; else shortTotal += tot[q] }
+    for (var q = 0; q < bins; q++) { longTotal += totL[q]; shortTotal += totS[q] }
     mapModel = { tf: tf, P: P, lo: lo, hi: hi, bins: bins, per: per, tot: tot, cumL: cumL, cumS: cumS, pBin: pBin, longTotal: longTotal, shortTotal: shortTotal }
   }
 
@@ -533,8 +544,8 @@
       var yy = y0 + ch - g / 4 * ch
       ctx.strokeStyle = hair; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x0 + cw, yy); ctx.stroke(); ctx.globalAlpha = 1
       ctx.fillStyle = muted
-      ctx.textAlign = 'right'; ctx.fillText(fmtUsdShort(maxBar * g / 4), x0 - 4, yy)
-      ctx.textAlign = 'left'; ctx.fillText(fmtUsdShort(maxCum * g / 4), x0 + cw + 4, yy)
+      ctx.textAlign = 'right'; ctx.fillText(String(g * 25), x0 - 4, yy)
+      ctx.textAlign = 'left'; ctx.fillText(String(g * 25), x0 + cw + 4, yy)
     }
 
     // gestapelte Balken je Börse
@@ -588,10 +599,10 @@
       var colors = [null]
       EXCHANGES.forEach(function (e) {
         if (!M.per[e.key]) return
-        lines.push(e.label + ': ' + fmtUsd(M.per[e.key][bi])); colors.push(e.color)
+        lines.push(e.label + ': ' + Math.round(M.per[e.key][bi] / maxBar * 100)); colors.push(e.color)
       })
-      if (bi <= M.pBin) { lines.push('Long kumuliert: ' + fmtUsd(M.cumL[bi])); colors.push('#f87171') }
-      else { lines.push('Short kumuliert: ' + fmtUsd(M.cumS[bi])); colors.push('#22d3ee') }
+      if (bi <= M.pBin) { lines.push('Long-Niveaus kumuliert: ' + Math.round(M.cumL[bi] / maxCum * 100)); colors.push('#f87171') }
+      else { lines.push('Short-Niveaus kumuliert: ' + Math.round(M.cumS[bi] / maxCum * 100)); colors.push('#22d3ee') }
       tooltip(ctx, lines, hv.x, Math.max(y0 + 10, hv.y), x0, y0, cw, ch, colors)
     }
   }
@@ -619,12 +630,12 @@
     function tile(x, side) {
       var pct = max ? Math.max(3, x.v / max * 100) : 0
       return '<div class="lrh-tile"><div class="lrh-tile-m ' + side + '">' + (x.m > 0 ? '+' : '−') + Math.abs(x.m) + ' %</div>' +
-        '<div class="lrh-tile-v">' + fmtUsd(x.v) + '</div>' +
+        '<div class="lrh-tile-v">Index ' + (max ? Math.round(x.v / max * 100) : 0) + '</div>' +
         '<div class="lrh-bar"><span class="' + side + '" style="width:' + pct.toFixed(1) + '%"></span></div></div>'
     }
-    html += '<div class="lrh-moves-head"><span>Long-Liquidationen bei Kursrückgang</span></div>'
+    html += '<div class="lrh-moves-head"><span>▼ Geschätzte Long-Niveaus bis zur Kursmarke (Modell-Index, 100 = höchster Wert)</span></div>'
     html += '<div class="lrh-tiles">' + down.map(function (x) { return tile(x, 'dn') }).join('') + '</div>'
-    html += '<div class="lrh-moves-head"><span>Short-Liquidationen bei Kursanstieg</span></div>'
+    html += '<div class="lrh-moves-head"><span>▲ Geschätzte Short-Niveaus bis zur Kursmarke (Modell-Index)</span></div>'
     html += '<div class="lrh-tiles">' + up.map(function (x) { return tile(x, 'up') }).join('') + '</div>'
     ui.moves.innerHTML = html
   }
@@ -712,7 +723,7 @@
     // Karte 1: Heatmap
     var c1 = el('section', 'lrh-card lrh-span')
     var h1 = el('div', 'lrh-card-h')
-    h1.appendChild(el('div', 'lrh-title', 'Liquidations-Heatmap · Zeit × Preis'))
+    h1.appendChild(el('div', 'lrh-title', 'Liquidations-Heatmap · Zeit × Preis · Modell'))
     var sub1 = el('div', 'lrh-sub', '')
     h1.appendChild(sub1)
     var ctr1 = el('div', 'lrh-ctrls')
@@ -729,7 +740,7 @@
     // Karte 2: Börsen-Liquidationskarte
     var c2 = el('section', 'lrh-card lrh-span')
     var h2 = el('div', 'lrh-card-h')
-    h2.appendChild(el('div', 'lrh-title', 'Börsen-Liquidationskarte'))
+    h2.appendChild(el('div', 'lrh-title', 'Börsen-Liquidationskarte · Modell, nicht validiert'))
     var sub2 = el('div', 'lrh-sub', '')
     h2.appendChild(sub2)
     var ctr2 = el('div', 'lrh-ctrls')
@@ -742,8 +753,8 @@
     var mw = el('div', 'lrh-cv'), mc = el('canvas')
     mw.appendChild(mc); c2.appendChild(mw)
     c2.appendChild(el('div', 'lrh-note',
-      'Schätzmodell aus öffentlichen Kerzen und Handelsvolumen von Binance, Bybit und Hyperliquid mit typischer Hebel-Verteilung (10x–100x). ' +
-      'Börsen veröffentlichen keine Einzelpositionen — die Werte sind Richtwerte wie bei Coinglass oder coinperps, keine echten Orderbuchdaten und keine Anlageberatung. ' +
+      'Schätzmodell aus öffentlichen Kerzen und Handelsvolumen von Binance, Bybit und Hyperliquid mit angenommener Hebel-Verteilung (Hyperliquid nur bis zu dessen Höchsthebeln). ' +
+      'Echte Positionen veröffentlichen die Börsen nicht; das Modell ist nicht gegen echte Liquidationen geprüft und spiegelt teils den Kursverlauf der letzten Tage. Werte sind relative Größenordnungen (Index/Anteile), keine Dollarbeträge. Information, keine Empfehlung. ' +
       'Antippen bzw. Ziehen über die Karten zeigt Details.'))
     main.appendChild(c2)
 
@@ -820,16 +831,19 @@
     // Legende Karte 2
     var M = mapModel
     if (M) {
-      var lg = '<span><i style="background:#f87171"></i>Long-Pool <b>' + fmtUsd(M.longTotal) + '</b></span>' +
-        '<span><i style="background:#22d3ee"></i>Short-Pool <b>' + fmtUsd(M.shortTotal) + '</b></span>'
+      var tl = M.longTotal + M.shortTotal || 1
+      var lg = '<span><i style="background:#f87171"></i>Long-Niveaus <b>' + Math.round(M.longTotal / tl * 100) + ' %</b></span>' +
+        '<span><i style="background:#22d3ee"></i>Short-Niveaus <b>' + Math.round(M.shortTotal / tl * 100) + ' %</b></span>'
+      var allEx = 0
+      EXCHANGES.forEach(function (e) { if (M.per[e.key]) for (var i = 0; i < M.bins; i++) allEx += M.per[e.key][i] })
       EXCHANGES.forEach(function (e) {
         if (!M.per[e.key]) return
         var s = 0; for (var i = 0; i < M.bins; i++) s += M.per[e.key][i]
-        lg += '<span><i style="background:' + e.color + '"></i>' + e.label + ' <b>' + fmtUsd(s) + '</b></span>'
+        lg += '<span><i style="background:' + e.color + '"></i>' + e.label + ' <b>' + Math.round(s / (allEx || 1) * 100) + ' %</b></span>'
       })
       ui.legend.innerHTML = lg
       var r = M.longTotal && M.shortTotal ? (M.shortTotal >= M.longTotal ? M.shortTotal / M.longTotal : M.longTotal / M.shortTotal) : 0
-      ui.ratio.textContent = r ? '≈ ' + nf1.format(r) + '× mehr ' + (M.shortTotal >= M.longTotal ? 'Short' : 'Long') + '-Liquidationen im Bereich ±' + Math.round(M.tf.range * 100) + ' %' : ''
+      ui.ratio.textContent = r ? 'Modell: ≈ ' + nf1.format(r) + '× mehr geschätzte ' + (M.shortTotal >= M.longTotal ? 'Short' : 'Long') + '-Niveaus im Bereich ±' + Math.round(M.tf.range * 100) + ' % (Anteile, keine Dollarbeträge)' : ''
     } else { ui.legend.innerHTML = ''; ui.ratio.textContent = '' }
     drawMap(ui)
   }
@@ -843,7 +857,7 @@
     redraw()
     var jobs = EXCHANGES.map(function (e) {
       return fetchCandles(e.key, coin, tf.iv, count).then(function (c) {
-        return { key: e.key, candles: c, levels: buildLevels(c, tf) }
+        return { key: e.key, candles: c, levels: buildLevels(c, tf, e.key, coin) }
       }, function (err) {
         return { key: e.key, err: String(err && err.message || err) }
       })
@@ -869,7 +883,7 @@
     redraw()
     Promise.all(EXCHANGES.map(function (e) {
       return fetchCandles(e.key, coin, tf.iv, count).then(function (c) {
-        return { key: e.key, candles: c, levels: buildLevels(c, tf) }
+        return { key: e.key, candles: c, levels: buildLevels(c, tf, e.key, coin) }
       }, function (err) { return { key: e.key, err: String(err && err.message || err) } })
     })).then(function (res) {
       if (seq !== mapSeq) return

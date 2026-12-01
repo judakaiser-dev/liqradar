@@ -48,7 +48,7 @@
     var up = v >= 0
     return '<span class="lrk-chg ' + (up ? 'up' : 'dn') + '"><i>' + (up ? '▲' : '▼') + '</i>' + F2.format(Math.abs(v)) + '%</span>'
   }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] }) }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] }) }
   function pad2(n) { return (n < 10 ? '0' : '') + n }
 
   /* ---------- Daten ---------- */
@@ -258,7 +258,7 @@
     html += '<div class="lrk-tile"><small>Market Cap</small><b>' + (g && g.mcap ? big(g.mcap, cur) : '–') + '</b>' + (g && g.ch != null ? chg(g.ch) : '<span>&nbsp;</span>') + '</div>'
     html += '<div class="lrk-tile"><small>BTC-Dominanz</small><b>' + (g && g.btcDom ? F2.format(g.btcDom) + ' %' : '–') + '</b><span>' + (g && g.ethDom ? 'ETH ' + nf(1, 1).format(g.ethDom) + ' %' : 'Anteil am Markt') + '</span></div>'
     var f = st.fng
-    html += '<div class="lrk-tile"><small>Angst &amp; Gier</small><b style="color:' + (f ? fngColor(f.v) : 'inherit') + '">' + (f ? f.v + ' / 100' : '–') + '</b><span>' + (f ? (FNG_DE[f.cls] || f.cls) + (f.prev != null ? ' · gestern ' + f.prev : '') : '&nbsp;') + '</span></div>'
+    html += '<div class="lrk-tile"><small>Angst &amp; Gier</small><b style="color:' + (f ? fngColor(f.v) : 'inherit') + '">' + (f ? f.v + ' / 100' : '–') + '</b><span>' + (f ? (FNG_DE[f.cls] || f.cls) + (f.prev != null ? ' · gestern ' + f.prev : '') : '&nbsp;') + '</span><span style="font-size:10.5px">Quelle: <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener noreferrer" style="color:inherit">alternative.me</a></span></div>'
     html += '</div>'
     // Suche + Leiste
     html += '<div class="lrk-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
@@ -268,7 +268,7 @@
       '<div class="lrk-cur"><button type="button" data-c="usd" class="' + (cur === 'usd' ? 'on' : '') + '">USD</button><button type="button" data-c="eur" class="' + (cur === 'eur' ? 'on' : '') + '">EUR</button></div></div>'
     if (st.err) html += '<div class="lrk-err">' + esc(st.err) + '</div>'
     html += '<div id="lrk-list">' + listHtml() + '</div>'
-    html += '<div class="lrk-note">Top 100 nach Marktkapitalisierung · Daten: ' + (st.src || 'CoinGecko') + ', Angst-&amp;-Gier-Index: alternative.me · aktualisiert jede Minute. Zeile antippen für Details.</div>'
+    html += '<div class="lrk-note">Top 100 nach Marktkapitalisierung · ' + ((st.src || 'CoinGecko') === 'CoinGecko' ? '<a href="https://www.coingecko.com/" target="_blank" rel="noopener noreferrer" style="color:var(--live)">Powered by CoinGecko</a>' : 'Daten: CoinPaprika (Ersatzquelle)') + ' · Angst-&amp;-Gier-Index: <a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noopener noreferrer" style="color:var(--live)">alternative.me</a> · aktualisiert jede Minute. Zeile antippen für Details. Information, keine Empfehlung.</div>'
     html += '</div></div>'
 
     root.innerHTML = html

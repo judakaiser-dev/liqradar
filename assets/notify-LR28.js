@@ -78,7 +78,7 @@
       if (a.kind === 'whale') {
         if (!n.whale || now - lastWhale < WHALE_GAP_MS) continue
         lastWhale = now
-        show('🐋 ' + a.title, a.body, 'lr-whale')
+        show('🐋 ' + a.title + ' (Bybit)', a.body + ' Beobachtet über Bybit, andere Börsen nicht enthalten.', 'lr-whale')
       } else if (n.rule) {
         show('🔔 ' + a.title, a.body, 'lr-rule-' + now + '-' + i)
       }

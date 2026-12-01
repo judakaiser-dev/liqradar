@@ -7,15 +7,14 @@
   /* ---------- Termin-Kalender (offizielle Daten, US-Ostküstenzeit) ----------
      Quellen: federalreserve.gov (FOMC-Kalender), bls.gov (CPI- und Employment-Situation-Zeitplan) */
   var MACRO = [
-    // Fed-Zinsentscheid (14:00 ET, Pressekonferenz 14:30 ET); * = mit Projektionen/Dot-Plot
+    // Fed-Zinsentscheid (14:00 ET, Pressekonferenz 14:30 ET). 2027: revidierter Kalender der Fed vom 12.11.2026
     ['2026-12-09', '14:00', 'fomc', true],
-    ['2027-01-27', '14:00', 'fomc', false], ['2027-03-17', '14:00', 'fomc', true],
-    ['2027-04-28', '14:00', 'fomc', false], ['2027-06-09', '14:00', 'fomc', true],
-    ['2027-07-28', '14:00', 'fomc', false], ['2027-09-15', '14:00', 'fomc', true],
-    ['2027-10-27', '14:00', 'fomc', false], ['2027-12-08', '14:00', 'fomc', true],
-    ['2028-01-26', '14:00', 'fomc', false],
+    ['2027-01-27', '14:00', 'fomc'], ['2027-03-17', '14:00', 'fomc'], ['2027-04-28', '14:00', 'fomc'],
+    ['2027-06-09', '14:00', 'fomc'], ['2027-07-28', '14:00', 'fomc'], ['2027-09-15', '14:00', 'fomc'],
+    ['2027-10-27', '14:00', 'strategy'], ['2027-11-17', '14:00', 'fomc'],
+    ['2028-01-26', '14:00', 'fomc'],
     // Fed-Protokolle (14:00 ET)
-    ['2026-11-18', '14:00', 'minutes'], ['2026-12-30', '14:00', 'minutes'],
+    ['2026-12-30', '14:00', 'minutes'],
     // US-Inflation CPI (08:30 ET)
     ['2026-12-10', '08:30', 'cpi'],
     ['2027-01-13', '08:30', 'cpi'], ['2027-02-11', '08:30', 'cpi'], ['2027-03-10', '08:30', 'cpi'],
@@ -30,12 +29,19 @@
     ['2027-10-08', '08:30', 'nfp'], ['2027-11-05', '08:30', 'nfp'], ['2027-12-03', '08:30', 'nfp'],
   ]
   var MACRO_INFO = {
-    fomc: { title: 'Fed-Zinsentscheid', weight: 3, text: 'Höchste Volatilität des Monats möglich. Pressekonferenz 30 Min. später.' },
-    cpi: { title: 'US-Inflation (CPI)', weight: 3, text: 'Starke Sofortreaktion typisch — Spreads und Slippage steigen.' },
-    nfp: { title: 'US-Arbeitsmarkt (NFP)', weight: 2, text: 'Schnelle Ausschläge in beide Richtungen möglich.' },
-    minutes: { title: 'Fed-Protokoll', weight: 1, text: 'Meist moderate Reaktion, kann Zinserwartungen verschieben.' },
+    fomc: { title: 'Fed-Zinsentscheid', weight: 3, text: 'Entscheidung 14:00 Uhr New York, Pressekonferenz 30 Min. später.' },
+    strategy: { title: 'Fed-Strategiesitzung', weight: 1, text: 'Laut Fed-Kalender ohne regulären Zinsentscheid.' },
+    cpi: { title: 'US-Inflation (CPI)', weight: 3, text: 'Veröffentlichung 08:30 Uhr New York.' },
+    nfp: { title: 'US-Arbeitsmarkt (NFP)', weight: 2, text: 'Veröffentlichung 08:30 Uhr New York.' },
+    minutes: { title: 'Fed-Protokoll', weight: 1, text: 'Protokoll der letzten Zinssitzung.' },
   }
+  // NYSE: Feiertage und Frühschluss (13:00 ET), laut NYSE-Kalender 2026–2028
+  var NYSE_CLOSED = ['2026-01-01','2026-01-19','2026-02-16','2026-04-03','2026-05-25','2026-06-19','2026-07-03','2026-09-07','2026-11-26','2026-12-25',
+    '2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-12-24',
+    '2028-01-17','2028-02-21','2028-04-14','2028-05-29','2028-06-19','2028-07-04','2028-09-04','2028-11-23','2028-12-25']
+  var NYSE_EARLY = ['2026-11-27','2026-12-24','2027-11-26','2028-07-03','2028-11-24']
   var MACRO_LAST = '2028-01-26'
+  var CAL_NOTE = 'Fed-Kalender (Stand 12.11.2026), BLS, NYSE-Feiertage 2026–2028'
 
   var H = 3600e3, D = 24 * H
   var st = { coin: 'BTC', day: 0, data: null, loading: false, err: null, at: null }
@@ -52,7 +58,7 @@
   function pct(v, d) { return (v >= 0 ? '+' : '−') + (d === 2 ? nf2 : nf1).format(Math.abs(v)) + ' %' }
   function pad2(n) { return (n < 10 ? '0' : '') + n }
   function hm(t) { var d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] }) }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] }) }
 
   /* ---------- Zeitzonen ---------- */
   var fmtCache = {}
@@ -104,18 +110,24 @@
       var dt = new Date(range.date.getFullYear(), range.date.getMonth(), range.date.getDate() + off)
       var y = dt.getFullYear(), mo = dt.getMonth() + 1, d = dt.getDate(), wd = dt.getDay()
       if (wd >= 1 && wd <= 5) {
-        ev.push({ t: zoned(y, mo, d, 9, 0, 'Asia/Tokyo'), kind: 'session', title: 'Asien-Handel (Tokio) öffnet', text: 'Oft ruhigere Phase, Bewegungen aus der Nacht werden getestet.' })
-        ev.push({ t: zoned(y, mo, d, 8, 0, 'Europe/London'), kind: 'session', title: 'Europa-Handel (London) öffnet', text: 'Volumen steigt, erste Richtungsentscheidung des Tages.' })
-        ev.push({ t: zoned(y, mo, d, 9, 30, 'America/New_York'), kind: 'session', title: 'US-Aktienmarkt öffnet', text: 'Volatilste Phase für Krypto — ETF-Flüsse und Aktien-Korrelation.' })
-        ev.push({ t: zoned(y, mo, d, 16, 0, 'America/New_York'), kind: 'session', title: 'US-Aktienmarkt schließt', text: 'Danach dünnere Liquidität.' })
+        var key = y + '-' + pad2(mo) + '-' + pad2(d)
+        ev.push({ t: zoned(y, mo, d, 9, 0, 'Asia/Tokyo'), kind: 'session', title: 'Handel in Tokio beginnt', text: 'Beginn der Asien-Sitzung (Feiertage in Japan nicht berücksichtigt).' })
+        ev.push({ t: zoned(y, mo, d, 8, 0, 'Europe/London'), kind: 'session', title: 'Handel in London beginnt', text: 'Beginn der Europa-Sitzung (Feiertage in Großbritannien nicht berücksichtigt).' })
+        if (NYSE_CLOSED.indexOf(key) >= 0) {
+          ev.push({ t: zoned(y, mo, d, 9, 30, 'America/New_York'), kind: 'session', title: 'US-Börsen geschlossen (Feiertag)', text: 'Kein regulärer US-Aktienhandel.' })
+        } else {
+          var early = NYSE_EARLY.indexOf(key) >= 0
+          ev.push({ t: zoned(y, mo, d, 9, 30, 'America/New_York'), kind: 'session', title: 'US-Aktienhandel beginnt', text: 'Beginn des regulären Handels an NYSE/Nasdaq.' })
+          ev.push({ t: zoned(y, mo, d, early ? 13 : 16, 0, 'America/New_York'), kind: 'session', title: early ? 'US-Aktienhandel endet (Frühschluss)' : 'US-Aktienhandel endet', text: early ? 'Verkürzter Handelstag laut NYSE-Kalender.' : 'Ende des regulären Handels.' })
+        }
       }
-      // CME-Bitcoin-Futures: Freitag-Schluss / Sonntag-Öffnung
-      if (wd === 5) ev.push({ t: zoned(y, mo, d, 17, 0, 'America/New_York'), kind: 'cme', title: 'CME-Futures schließen fürs Wochenende', text: 'Wochenend-Kurs kann eine „CME-Lücke“ bilden.' })
-      if (wd === 0) ev.push({ t: zoned(y, mo, d, 18, 0, 'America/New_York'), kind: 'cme', title: 'CME-Futures öffnen wieder', text: 'Offene CME-Lücke wird oft angelaufen.' })
-      // Funding 00/08/16 UTC
-      ;[0, 8, 16].forEach(function (hh) {
-        ev.push({ t: Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), hh), kind: 'funding', title: 'Funding-Abrechnung (Binance/Bybit)', text: 'Kurz davor oft Positions-Anpassungen.' })
-      })
+      // Funding-Termine: echte Zeiten von Bybit, sonst Standardzeiten
+      var fd = st.data && st.data.ok && st.data.fundNext && st.data.fundIv ? st.data : null
+      if (!fd) {
+        ;[0, 8, 16].forEach(function (hh) {
+          ev.push({ t: Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), hh), kind: 'funding', title: 'Funding-Abrechnung (Standardzeit)', text: 'Übliche 8-h-Termine; je Coin und Börse kann das Intervall abweichen.' })
+        })
+      }
       // Optionsverfall Deribit freitags 08:00 UTC
       if (wd === 5) {
         var last = new Date(y, mo - 1, d + 7).getMonth() !== mo - 1
@@ -123,8 +135,16 @@
         ev.push({
           t: Date.UTC(y, mo - 1, d, 8), kind: 'options', weight: quarter ? 2 : last ? 2 : 0,
           title: quarter ? 'Großer Quartals-Optionsverfall' : last ? 'Monatlicher Optionsverfall' : 'Wöchentlicher Optionsverfall',
-          text: last ? 'Kurs wird oft zum „Max-Pain“-Preis gezogen, danach Ausbrüche möglich.' : 'Meist geringe Wirkung.',
+          text: last ? 'Monats-/Quartalsverfall der Deribit-Optionen (08:00 UTC).' : 'Wöchentlicher Verfall der Deribit-Optionen (08:00 UTC).',
         })
+      }
+    }
+    var fdat = st.data && st.data.ok && st.data.fundNext && st.data.fundIv ? st.data : null
+    if (fdat) {
+      var stepMs = fdat.fundIv * H
+      for (var k = -60; k <= 60; k++) {
+        var tf = fdat.fundNext + k * stepMs
+        if (tf >= range.start && tf < range.end) ev.push({ t: tf, kind: 'funding', title: 'Funding-Abrechnung Bybit (alle ' + fdat.fundIv + ' h)', text: 'Laut Bybit-Ticker; andere Börsen können abweichen.' })
       }
     }
     var seen = {}
@@ -158,6 +178,7 @@
       ratio: J(B + 'account-ratio?category=linear&symbol=' + sym + '&period=1h&limit=1'),
       daily: A.fetchCandles('bybit', coin, '1d', 60),
       bnFund: J('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=' + sym),
+      bnInfo: J('https://fapi.binance.com/fapi/v1/fundingInfo'),
     }
     A.EXCHANGES.forEach(function (e) { jobs['lv_' + e.key] = A.fetchCandles(e.key, coin, tf7.iv, cols * 2) })
     var keys = Object.keys(jobs)
@@ -181,10 +202,21 @@
     o.ch24 = tk ? +tk.price24hPcnt * 100 : null
     o.hi24 = tk ? +tk.highPrice24h : null
     o.lo24 = tk ? +tk.lowPrice24h : null
-    var fr = []
-    if (tk && tk.fundingRate !== '') fr.push(+tk.fundingRate)
-    if (r.bnFund && r.bnFund.lastFundingRate != null) fr.push(+r.bnFund.lastFundingRate)
-    o.funding = fr.length ? fr.reduce(function (a, b) { return a + b }, 0) / fr.length * 100 : null // % je 8 h
+    // Funding je Börse auf 8 h normieren (Intervall kann je Coin 1/2/4/8 h sein)
+    var fr = [], src = []
+    if (tk && tk.fundingRate !== '' && tk.fundingRate != null) {
+      var ivB = +tk.fundingIntervalHour || 8
+      fr.push(+tk.fundingRate * 8 / ivB); src.push('Bybit ' + ivB + ' h')
+      o.fundIv = ivB
+      if (+tk.nextFundingTime) o.fundNext = +tk.nextFundingTime
+    }
+    if (r.bnFund && r.bnFund.lastFundingRate != null) {
+      var ivN = 8
+      if (Array.isArray(r.bnInfo)) { var fi = r.bnInfo.filter(function (x) { return x.symbol === st.coin + 'USDT' })[0]; if (fi && +fi.fundingIntervalHours) ivN = +fi.fundingIntervalHours }
+      fr.push(+r.bnFund.lastFundingRate * 8 / ivN); src.push('Binance ' + ivN + ' h')
+    }
+    o.funding = fr.length ? fr.reduce(function (a, b) { return a + b }, 0) / fr.length * 100 : null // % je 8 h (normiert)
+    o.fundSrc = src.join(', ')
     // Open Interest 24 h
     var oiL = r.oi && r.oi.result && r.oi.result.list
     if (oiL && oiL.length >= 25) o.oiCh = (+oiL[0].openInterest / +oiL[24].openInterest - 1) * 100
@@ -219,7 +251,7 @@
     var act = []
     A.EXCHANGES.forEach(function (e) {
       var c = r['lv_' + e.key]
-      if (c && c.length) act = act.concat(A.activeLevels(A.buildLevels(c, tf7)))
+      if (c && c.length) act = act.concat(A.activeLevels(A.buildLevels(c, tf7, e.key, st.coin)))
     })
     if (act.length && o.price) {
       var P = o.price, step = 0.005, range = 0.12, nb = Math.round(range / step)
@@ -251,61 +283,71 @@
     return o
   }
 
-  /* ---------- Bewertung ---------- */
+  /* ---------- Bewertung: getrennte Achsen, keine Summe ---------- */
+  // Stufen: 0 niedrig, 1 normal, 2 erhöht, 3 hoch, null = unbekannt. Schwellen sind Startwerte, nicht validiert.
+  var LV = [{ l: 'niedrig', c: '#4ade80' }, { l: 'normal', c: '#22d3ee' }, { l: 'erhöht', c: '#fb923c' }, { l: 'hoch', c: '#f87171' }]
   function assess(o, ev, isWeekend) {
-    var score = 20, notes = [], todo = []
+    var A = api(), notes = [], todo = []
+    // Schwankung
+    var vol = null, volWhy = 'keine Tageskerzen'
+    if (o.atr && o.atrMed) {
+      var vr = o.atr / o.atrMed
+      vol = vr < 0.75 ? 0 : vr < 1.15 ? 1 : vr < 1.4 ? 2 : 3
+      volWhy = 'Ø Tagesspanne 14 T.: ' + nf1.format(o.atr) + ' % (' + nf1.format(vr) + '× des üblichen Werts)'
+    }
+    // Termine
     var macro = ev.filter(function (e) { return e.kind === 'macro' })
     var maxW = 0
     macro.forEach(function (m) { maxW = Math.max(maxW, m.weight) })
-    if (maxW >= 3) score += 30; else if (maxW === 2) score += 20; else if (maxW === 1) score += 8
-    macro.forEach(function (m) {
-      if (m.weight >= 2) todo.push('<b>' + esc(m.title) + ' um ' + hm(m.t) + ' Uhr:</b> 15–30 Min. vorher keine neuen Positionen, Stopps nicht zu eng, Hebel reduzieren.')
-      else todo.push('<b>' + esc(m.title) + ' um ' + hm(m.t) + ' Uhr</b> im Blick behalten.')
-    })
     var opt = ev.filter(function (e) { return e.kind === 'options' && e.weight >= 2 })[0]
-    if (opt) { score += 8; todo.push('<b>' + esc(opt.title) + ' um ' + hm(opt.t) + ' Uhr:</b> vorher oft „festgenagelter“ Kurs, danach Ausbruch möglich.') }
-    if (o.atr && o.atrMed) {
-      var vr = o.atr / o.atrMed
-      if (vr > 1.4) { score += 15; notes.push('Volatilität deutlich erhöht (' + nf1.format(vr) + '× normal).') }
-      else if (vr > 1.15) { score += 8; notes.push('Volatilität leicht erhöht.') }
-      else if (vr < 0.75) { notes.push('Ungewöhnlich ruhiger Markt — ruhige Phasen enden oft mit einem starken Ausbruch.') ; todo.push('Ruhiger Markt: Auf einen <b>Ausbruch aus der Tagesspanne</b> vorbereitet sein, nicht vorwegnehmen.') }
-    }
+    var evt = maxW >= 3 ? 3 : maxW === 2 ? 2 : (maxW === 1 || opt) ? 1 : 0
+    if (opt && evt < 2) evt = Math.max(evt, 1)
+    var evtWhy = macro.length ? macro.map(function (m) { return m.title + ' ' + hm(m.t) }).join(', ') : 'keine großen US-Termine'
+    if (opt) evtWhy += ' · ' + opt.title
+    macro.forEach(function (m) {
+      todo.push('<b>' + esc(m.title) + ' um ' + hm(m.t) + ' Uhr.</b> Rund um solche Termine können Spreads, Slippage und Schwankung zunehmen.')
+    })
+    if (opt) todo.push('<b>' + esc(opt.title) + ' um ' + hm(opt.t) + ' Uhr</b> (Deribit).')
+    // Positionierung
+    var parts = [], pos = null
     if (o.funding != null) {
-      var f = o.funding
-      if (f > 0.05) { score += 15; todo.push('<b>Funding stark positiv (' + nf3.format(f) + ' %):</b> viele Longs mit Hebel — Risiko eines Long-Squeeze nach unten.') }
-      else if (f > 0.02) { score += 6; notes.push('Funding positiv — Longs leicht in der Überzahl.') }
-      else if (f < -0.03) { score += 15; todo.push('<b>Funding negativ (' + nf3.format(f) + ' %):</b> Shorts überwiegen — Short-Squeeze nach oben möglich.') }
-      else if (f < 0) { score += 4; notes.push('Funding leicht negativ — Shorts leicht in der Überzahl.') }
+      var f = Math.abs(o.funding), lf = f > 0.05 ? 3 : f > 0.02 ? 2 : 1
+      pos = Math.max(pos == null ? 0 : pos, lf)
+      parts.push('Funding ' + (o.funding >= 0 ? '+' : '') + nf3.format(o.funding) + ' %/8 h')
+      if (lf >= 2) todo.push('<b>Funding ' + (o.funding >= 0 ? '+' : '') + nf3.format(o.funding) + ' % je 8 h:</b> ' + (o.funding >= 0 ? 'Longs zahlen' : 'Shorts zahlen') + ' deutlich — Hinweis auf einseitige Positionierung.')
     }
     if (o.oiCh != null) {
-      if (o.oiCh > 6) { score += 10; todo.push('<b>Open Interest +' + nf1.format(o.oiCh) + ' % in 24 h:</b> es wird mehr Hebel aufgebaut — Liquidations-Kaskaden werden wahrscheinlicher.') }
-      else if (o.oiCh < -6) { score += 4; notes.push('Open Interest −' + nf1.format(Math.abs(o.oiCh)) + ' % in 24 h — Hebel wurde abgebaut, Markt „bereinigt“.') }
+      var lo = o.oiCh > 12 ? 3 : o.oiCh > 6 ? 2 : 1
+      pos = Math.max(pos == null ? 0 : pos, lo)
+      parts.push('Open Interest ' + pct(o.oiCh))
+      if (lo >= 2) todo.push('<b>Open Interest ' + pct(o.oiCh) + ' in 24 h (Bybit):</b> deutlich mehr offene Positionen als gestern.')
     }
-    if (o.clDn && o.clDn.nearest && Math.abs(o.clDn.nearest.dist) < 2) score += 6
-    if (o.clUp && o.clUp.nearest && Math.abs(o.clUp.nearest.dist) < 2) score += 6
-    if (o.clDn) {
-      var c = o.clDn.nearest || o.clDn.strongest
-      todo.push('<b>Long-Liquidationen bei ≈ ' + api().fmtPrice(c.p, o.price) + ' (' + pct(c.dist) + '):</b> Bruch darunter kann einen schnellen Abverkauf auslösen.')
+    if (o.longShare != null) {
+      var ll = (o.longShare > 70 || o.longShare < 30) ? 2 : 1
+      pos = Math.max(pos == null ? 0 : pos, ll)
+      parts.push(nf1.format(o.longShare) + ' % der Konten long')
     }
-    if (o.clUp) {
-      var c2 = o.clUp.nearest || o.clUp.strongest
-      todo.push('<b>Short-Liquidationen bei ≈ ' + api().fmtPrice(c2.p, o.price) + ' (' + pct(c2.dist) + '):</b> Ausbruch darüber kann einen Short-Squeeze auslösen.')
-    }
-    if (isWeekend) { score += 5; notes.push('Wochenende: dünnere Liquidität, Ausreißer und Fehlausbrüche häufiger.') }
-    if (o.sma20) {
-      if (o.price > o.sma20 && (!o.sma50 || o.sma20 > o.sma50)) notes.push('Trend: über dem 20-Tage-Schnitt — übergeordnet aufwärts.')
-      else if (o.price < o.sma20 && (!o.sma50 || o.sma20 < o.sma50)) notes.push('Trend: unter dem 20-Tage-Schnitt — übergeordnet abwärts.')
-      else notes.push('Trend: uneinheitlich um den 20-Tage-Schnitt — Seitwärtsphase wahrscheinlich.')
-    }
-    score = Math.max(0, Math.min(100, Math.round(score)))
-    var level = score < 30 ? { k: 'calm', l: 'Ruhig', c: '#4ade80' } : score < 50 ? { k: 'normal', l: 'Normal', c: '#22d3ee' } : score < 70 ? { k: 'elev', l: 'Erhöht', c: '#fb923c' } : { k: 'high', l: 'Hoch', c: '#f87171' }
-    var head
-    if (maxW >= 3) head = 'Großer Termin-Tag — ' + macro.filter(function (m) { return m.weight >= 3 })[0].title + ' bestimmt das Bild.'
-    else if (level.k === 'high') head = 'Unruhiger Tag erwartet — kleinere Positionen, weitere Stopps.'
-    else if (level.k === 'elev') head = 'Erhöhte Schwankungen möglich — Hebel bewusst wählen.'
-    else if (level.k === 'calm') head = 'Ruhiger Tag erwartet — Bewegungen eher innerhalb der Spanne.'
-    else head = 'Normaler Handelstag — die markierten Zonen sind die Entscheidungspunkte.'
-    return { score: score, level: level, head: head, notes: notes, todo: todo.slice(0, 7) }
+    var posWhy = parts.length ? parts.join(' · ') : 'keine Positionsdaten erreichbar'
+    // Modell-Zonen nur als Beobachtung
+    if (o.clDn) { var c = o.clDn.nearest || o.clDn.strongest; todo.push('<b>Modell-Zone mit Long-Niveaus bei ≈ ' + A.fmtPrice(c.p, o.price) + ' (' + pct(c.dist) + ').</b> Schätzung, nicht validiert.') }
+    if (o.clUp) { var c2 = o.clUp.nearest || o.clUp.strongest; todo.push('<b>Modell-Zone mit Short-Niveaus bei ≈ ' + A.fmtPrice(c2.p, o.price) + ' (' + pct(c2.dist) + ').</b> Schätzung, nicht validiert.') }
+    if (isWeekend) notes.push('Wochenende: US-Aktienmärkte geschlossen.')
+    // Richtung (kein Risikomaß)
+    var dir = 'keine Daten'
+    if (o.sma20) dir = 'Kurs ' + (o.price > o.sma20 ? 'über' : 'unter') + ' dem 20-Tage-Schnitt' + (o.sma50 ? ', 20-T.-Schnitt ' + (o.sma20 > o.sma50 ? 'über' : 'unter') + ' dem 50-T.-Schnitt' : '') + (o.ch7 != null ? ' · 7 Tage ' + pct(o.ch7) : '')
+    var axes = [
+      { n: 'Schwankung', v: vol, why: volWhy },
+      { n: 'Termine', v: evt, why: evtWhy },
+      { n: 'Positionierung', v: pos, why: posWhy },
+    ]
+    var known = axes.filter(function (x) { return x.v != null })
+    var top = known.reduce(function (m, x) { return x.v > m ? x.v : m }, -1)
+    var hot = known.filter(function (x) { return x.v === top && top >= 2 }).map(function (x) { return x.n })
+    var head = top >= 3 ? 'Hohe Ausprägung bei: ' + hot.join(', ') + '.' : top === 2 ? 'Erhöht bei: ' + hot.join(', ') + '.' : 'Keine Achse auffällig erhöht.'
+    var missing = axes.length - known.length
+    if (missing) head += ' Daten unvollständig (' + known.length + ' von ' + axes.length + ').'
+    todo.push('Vor jedem Trade selbst prüfen: Positionsgröße, Stoppabstand, Abstand zum eigenen Liquidationspreis, Kosten (Gebühren, Funding).')
+    return { axes: axes, top: top, head: head, dir: dir, notes: notes, todo: todo.slice(0, 8) }
   }
 
   /* ---------- Darstellung ---------- */
@@ -338,6 +380,8 @@
     '.lrd-todo{margin:0;padding:6px 14px 14px 32px}.lrd-todo li{padding:6px 0;font-size:13.5px;line-height:1.5}' +
     '.lrd-cols{display:grid;gap:12px}.lrd-col{display:grid;gap:12px;align-content:start;min-width:0}' +
     '@media(min-width:760px){.lrd-cols{grid-template-columns:1fr 1fr;align-items:start}}' +
+    '.lrd-axes{display:grid;grid-template-columns:repeat(2,1fr);border-top:1px solid var(--hairline)}@media(min-width:700px){.lrd-axes{grid-template-columns:repeat(4,1fr)}}' +
+    '.lrd-ax{padding:10px 14px;border-bottom:1px solid var(--hairline);border-right:1px solid var(--hairline)}.lrd-ax small{display:block;font-size:11px;color:var(--text-muted)}.lrd-ax b{display:block;margin-top:3px;font-size:14px}.lrd-ax span{display:block;margin-top:3px;font-size:11px;color:var(--text-muted);line-height:1.4}' +
     '.lrd-notes{padding:0 14px 12px;font-size:12.5px;color:var(--text-muted);line-height:1.5}'
 
   var root = null, timer = null
@@ -377,15 +421,17 @@
     var as = o && o.ok ? assess(o, ev, isWeekend) : null
     if (as) {
       html += card(esc(dateStr) + (st.day === 1 ? ' · Vorschau' : ''),
-        '<div class="lrd-score">' + ring(as.score, as.level.c) + '<div><div class="lrd-head">' + esc(as.head) + '</div>' +
-        '<div class="lrd-lvl" style="color:' + as.level.c + '">Risiko-Lage: ' + as.level.l + ' · ' + as.score + '/100</div></div></div>' +
+        '<div class="lrd-score"><div><div class="lrd-head">' + esc(as.head) + '</div><div class="lrd-lvl" style="color:var(--text-muted)">Drei getrennte Achsen, keine Gesamtsumme · Schwellen nicht validiert</div></div></div>' +
+        '<div class="lrd-axes">' + as.axes.map(function (x) {
+          var L = x.v == null ? { l: 'unbekannt', c: '#94a3b8' } : LV[x.v]
+          return '<div class="lrd-ax"><small>' + x.n + '</small><b style="color:' + L.c + '">' + (x.v == null ? '?' : ['○', '◔', '◑', '●'][x.v]) + ' ' + L.l + '</b><span>' + esc(x.why) + '</span></div>'
+        }).join('') + '<div class="lrd-ax"><small>Richtung (kein Risikomaß)</small><b style="color:var(--text)">→ Trend</b><span>' + esc(as.dir) + '</span></div></div>' +
         (as.notes.length ? '<div class="lrd-notes">' + as.notes.map(esc).join(' ') + '</div>' : '') + kpis(o))
 
       html += '<div class="lrd-cols lrh-span"><div class="lrd-col">'
-      html += card('Worauf ich ' + (st.day === 1 ? 'morgen' : 'heute') + ' achte', '<ol class="lrd-todo">' + as.todo.map(function (t) { return '<li>' + t + '</li>' }).join('') +
-        '<li>Positionsgröße so wählen, dass ein Stopp-Treffer höchstens 1–2 % des Kontos kostet.</li></ol>')
+      html += card('Beobachtungspunkte (regelbasiert)', '<ol class="lrd-todo">' + as.todo.map(function (t) { return '<li>' + t + '</li>' }).join('') + '</ol>')
 
-      html += card('Wichtige Zonen · ' + st.coin, zones(o), '<div class="lrh-sub">Liquidations-Cluster (7 Tage, alle Börsen), Vortag, Wochenöffnung und erwartete Tagesspanne.</div>')
+      html += card('Wichtige Zonen · ' + st.coin, zones(o), '<div class="lrh-sub">Modell-Zonen aus Kerzen von Binance, Bybit, Hyperliquid (7 Tage, Schätzung, nicht validiert), Vortag, Wochenöffnung, Ø-Tagesspanne.</div>')
     }
 
     html += (as ? '</div><div class="lrd-col">' : '<div class="lrd-cols lrh-span"><div class="lrd-col">')
@@ -395,7 +441,7 @@
         e.kind === 'options' && e.weight >= 2 ? '<span class="lrd-tag md">MITTEL</span>' : ''
       return '<li class="' + (st.day === 0 && e.t < now ? 'past' : '') + '"><span class="lrd-t">' + hm(e.t) + '</span><span class="tx">' + esc(e.title) + tag + '<small>' + esc(e.text) + '</small></span></li>'
     })
-    if (isWeekend) items.unshift('<li><span class="lrd-t">—</span><span class="tx">Wochenende<small>Aktienmärkte geschlossen, Krypto handelt mit dünnerer Liquidität.</small></span></li>')
+    if (isWeekend) items.unshift('<li><span class="lrd-t">—</span><span class="tx">Wochenende<small>US-Aktienmärkte geschlossen; Krypto und CME-Kryptofutures handeln weiter.</small></span></li>')
     html += card('Zeitplan · ' + dt.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }), '<ul class="lrd-list">' + items.join('') + '</ul>',
       '<div class="lrh-sub">Alle Zeiten in deiner Ortszeit.</div>')
 
@@ -408,8 +454,7 @@
     html += card('Nächste große Termine', '<ul class="lrd-list">' + nextHtml + '</ul>')
     html += '</div></div>'
 
-    html += '<div class="lrh-note lrh-span">Regelbasierte Einschätzung aus Live-Daten von Bybit, Binance und Hyperliquid sowie den offiziellen Terminkalendern von Fed und US-Arbeitsstatistikbehörde (bis ' + MACRO_LAST.split('-').reverse().join('.') + '). ' +
-      'Liquidations-Zonen sind Schätzungen. Keine Prognose, keine Anlageberatung.</div>'
+    html += '<div class="lrh-note lrh-span">Regelbasierte Übersicht ohne KI. Kurse, Funding, Open Interest und Konten-Verhältnis von Bybit/Binance; Modell-Zonen sind Schätzungen aus Kerzen (nicht validiert). Termine: ' + CAL_NOTE + ' (gepflegt bis ' + MACRO_LAST.split('-').reverse().join('.') + '). Information, keine Empfehlung.</div>'
     html += '</main></div>'
     root.innerHTML = html
 
@@ -425,33 +470,33 @@
     function k(label, val, sub, cls) { return '<div class="lrd-kpi"><small>' + label + '</small><b class="' + (cls || '') + '">' + val + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div>' }
     var out = '<div class="lrd-grid">'
     out += k('Kurs ' + st.coin, A.fmtPrice(P, P) + ' $', o.ch24 != null ? '24 h: <span class="' + (o.ch24 >= 0 ? 'pos' : 'neg') + '" style="display:inline">' + pct(o.ch24, 2) + '</span>' : '')
-    if (o.atr) out += k('Erwartete Tagesspanne', '± ' + nf1.format(o.atr / 2) + ' %', A.fmtPrice(P * (1 - o.atr / 200), P) + ' – ' + A.fmtPrice(P * (1 + o.atr / 200), P))
-    if (o.funding != null) out += k('Funding (Ø 8 h)', (o.funding >= 0 ? '+' : '') + nf3.format(o.funding) + ' %', o.funding > 0.02 ? 'Longs zahlen' : o.funding < 0 ? 'Shorts zahlen' : 'ausgeglichen', o.funding > 0.05 || o.funding < -0.03 ? 'neg' : '')
-    if (o.oiCh != null) out += k('Open Interest 24 h', pct(o.oiCh), o.oiCh > 3 ? 'Hebel wird aufgebaut' : o.oiCh < -3 ? 'Hebel wird abgebaut' : 'stabil', o.oiCh > 6 ? 'neg' : '')
-    if (o.longShare != null) out += k('Long-Anteil (Bybit)', nf1.format(o.longShare) + ' %', o.longShare > 60 ? 'Crowd stark Long' : o.longShare < 40 ? 'Crowd stark Short' : 'ausgeglichen')
+    if (o.atr) out += k('Ø Tagesspanne (14 T.)', nf1.format(o.atr) + ' %', 'Durchschnitt, keine Prognose')
+    if (o.funding != null) out += k('Funding (je 8 h normiert)', (o.funding >= 0 ? '+' : '') + nf3.format(o.funding) + ' %', (o.funding > 0 ? 'Longs zahlen' : o.funding < 0 ? 'Shorts zahlen' : 'neutral') + (o.fundSrc ? ' · ' + o.fundSrc : ''))
+    if (o.oiCh != null) out += k('Open Interest 24 h', pct(o.oiCh), 'Bybit, offene Positionen')
+    if (o.longShare != null) out += k('Konten mit Long (Bybit)', nf1.format(o.longShare) + ' %', 'Anteil der Konten, nicht des Volumens')
     if (o.ch7 != null) out += k('7 Tage', pct(o.ch7), o.sma20 ? (P > o.sma20 ? 'über' : 'unter') + ' 20-Tage-Schnitt' : '', o.ch7 >= 0 ? 'pos' : 'neg')
-    if (o.long2 != null) out += k('Long-Liq. bis −2 %', A.fmtUsd(o.long2), 'geschätzt')
-    if (o.short2 != null) out += k('Short-Liq. bis +2 %', A.fmtUsd(o.short2), 'geschätzt')
     return out + '</div>'
   }
 
   function zones(o) {
     var A = api(), P = o.price, z = []
+    var mx = Math.max(o.clUp ? o.clUp.strongest.amt : 0, o.clDn ? o.clDn.strongest.amt : 0) || 1
+    function rel(v) { var q = v / mx; return 'Modell-Dichte ' + (q > 0.66 ? 'hoch' : q > 0.33 ? 'mittel' : 'niedrig') }
     function add(p, label, color, extra) { if (p && isFinite(p) && Math.abs(p / P - 1) < 0.15) z.push({ p: p, label: label, color: color, extra: extra || '' }) }
     if (o.clUp) {
-      add(o.clUp.strongest.p, 'Größter Short-Cluster', '#f87171', A.fmtUsd(o.clUp.strongest.amt))
-      if (o.clUp.nearest) add(o.clUp.nearest.p, 'Nächster Short-Cluster', '#fca5a5', A.fmtUsd(o.clUp.nearest.amt))
+      add(o.clUp.strongest.p, '▲ Stärkste Modell-Zone (Short-Niveaus)', '#f87171', rel(o.clUp.strongest.amt))
+      if (o.clUp.nearest) add(o.clUp.nearest.p, '▲ Nächste Modell-Zone (Short-Niveaus)', '#fca5a5', rel(o.clUp.nearest.amt))
     }
     if (o.clDn) {
-      add(o.clDn.strongest.p, 'Größter Long-Cluster', '#4ade80', A.fmtUsd(o.clDn.strongest.amt))
-      if (o.clDn.nearest) add(o.clDn.nearest.p, 'Nächster Long-Cluster', '#86efac', A.fmtUsd(o.clDn.nearest.amt))
+      add(o.clDn.strongest.p, '▼ Stärkste Modell-Zone (Long-Niveaus)', '#4ade80', rel(o.clDn.strongest.amt))
+      if (o.clDn.nearest) add(o.clDn.nearest.p, '▼ Nächste Modell-Zone (Long-Niveaus)', '#86efac', rel(o.clDn.nearest.amt))
     }
     add(o.prevHi, 'Vortageshoch', '#94a3b8')
     add(o.prevLo, 'Vortagestief', '#94a3b8')
     add(o.weekOpen, 'Wochen-Eröffnung', '#a78bfa')
     if (o.atr) {
-      add(P * (1 + o.atr / 200), 'Obere erwartete Tagesspanne', '#64748b')
-      add(P * (1 - o.atr / 200), 'Untere erwartete Tagesspanne', '#64748b')
+      add(P * (1 + o.atr / 200), 'Kurs + halbe Ø-Tagesspanne', '#64748b')
+      add(P * (1 - o.atr / 200), 'Kurs − halbe Ø-Tagesspanne', '#64748b')
     }
     z.push({ p: P, label: 'Aktueller Kurs', color: '#f97316', now: true })
     z.sort(function (a, b) { return b.p - a.p })
