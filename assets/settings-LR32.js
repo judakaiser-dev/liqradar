@@ -173,6 +173,19 @@
       '<div class="lrs-btns"><button type="button" class="lrs-btn pri" data-act="update">App aktualisieren</button></div>' +
       '<div class="lrs-note">Lädt die neueste Version vom Server, ohne deine Daten zu löschen — statt die App schließen und neu öffnen zu müssen.</div>')
 
+    // 5) Datenschutz & Quellen
+    html += section('lrs-priv', 'Datenschutz &amp; Quellen',
+      '<div class="lrs-note" style="margin-top:0;line-height:1.6">' +
+      '<b>Private App für den eigenen Gebrauch.</b> Keine Anmeldung, kein Tracking, keine Werbung, keine KI.<br><br>' +
+      '<b>Auf deinem Gerät gespeichert:</b> Einstellungen, Alarme, Chart-Zeichnungen und zwischengespeicherte Kurse (Browser-Speicher). Löschen: App-Daten bzw. Website-Daten im Browser entfernen.<br><br>' +
+      '<b>Direkt von deinem Gerät abgefragt</b> (dabei sieht der jeweilige Anbieter deine IP-Adresse, wie bei jedem Webseitenaufruf): ' +
+      'Bybit, Binance, OKX, Deribit, Hyperliquid (Kurse, Liquidationen, Funding, Optionen) · CoinGecko, CoinPaprika (Kursliste) · alternative.me (Fear &amp; Greed). ' +
+      'Die Länder-Haushaltsdaten (IWF) sind fest in der App enthalten. Die App selbst liegt auf GitHub Pages.<br><br>' +
+      '<b>Push vom Server</b> (nur wenn eingeschaltet): Der eigene LIQRADAR-Push-Dienst auf Cloudflare speichert die Push-Adresse dieses Geräts und deine Push-Einstellungen. ' +
+      'Beim Ausschalten wird beides gelöscht; ungültige Adressen löscht der Dienst selbst. Die Mitteilung läuft über den Push-Dienst deines Betriebssystems (Apple bzw. Google).<br><br>' +
+      '<b>Quellen-Hinweise:</b> Kursliste <a href="https://www.coingecko.com" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">Powered by CoinGecko</a> · Fear &amp; Greed: alternative.me · Haushaltsdaten: IMF World Economic Outlook.<br><br>' +
+      '<b>Keine Anlageberatung.</b> Alle Einschätzungen sind regelbasierte Auswertungen bzw. Modell-Schätzungen ohne Gewähr.</div>')
+
     root.innerHTML = html
     bind(root)
     bindPush(root)
