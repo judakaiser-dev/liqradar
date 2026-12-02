@@ -60,6 +60,7 @@
     updated: null,
     hoverHeat: null,
     hoverMap: null,
+    contrast: 'mid',
   }
   try {
     var saved = JSON.parse(localStorage.getItem('liqradar-heatmap') || '{}')
@@ -67,10 +68,11 @@
     if (saved.ex === 'all' || EXCHANGES.some(function (e) { return e.key === saved.ex })) state.ex = saved.ex
     if (TFS.some(function (t) { return t.key === saved.tf })) state.tf = saved.tf
     if (MAP_TFS.some(function (t) { return t.key === saved.mapTf })) state.mapTf = saved.mapTf
+    if (CONTRAST[saved.contrast]) state.contrast = saved.contrast
   } catch (e) {}
 
   function save() {
-    try { localStorage.setItem('liqradar-heatmap', JSON.stringify({ coin: state.coin, ex: state.ex, tf: state.tf, mapTf: state.mapTf })) } catch (e) {}
+    try { localStorage.setItem('liqradar-heatmap', JSON.stringify({ coin: state.coin, ex: state.ex, tf: state.tf, mapTf: state.mapTf, contrast: state.contrast })) } catch (e) {}
   }
   function tfObj() { return TFS.filter(function (t) { return t.key === state.tf })[0] }
   function mapTfObj() { return tfByKey(MAP_TFS.filter(function (t) { return t.key === state.mapTf })[0].tf) }
@@ -246,12 +248,19 @@
 
   /* ---------- Farben ---------- */
   var STOPS = [
-    [0.0, [16, 32, 74]],
-    [0.25, [30, 80, 140]],
-    [0.5, [32, 160, 150]],
-    [0.75, [120, 210, 80]],
-    [1.0, [253, 231, 37]],
+    [0.0, [22, 16, 78]],
+    [0.25, [106, 0, 168]],
+    [0.5, [203, 70, 121]],
+    [0.75, [248, 149, 64]],
+    [1.0, [245, 248, 60]],
   ]
+  // Filter: wie stark schwache Bereiche ausgeblendet werden
+  var CONTRAST = {
+    all: { g: 0.9, th: 0.03, label: 'Alle' },
+    mid: { g: 1.5, th: 0.1, label: 'Mittel' },
+    strong: { g: 2.3, th: 0.22, label: 'Nur starke' },
+  }
+  var C_SHORT = '#22d3ee', C_LONG = '#f87171'
   function cmap(t) {
     for (var i = 1; i < STOPS.length; i++) {
       if (t <= STOPS[i][0]) {
@@ -330,13 +339,42 @@
     for (var g = 0; g < grid.length; g += step) if (grid[g] > 0) sample.push(grid[g])
     sample.sort(function (a, b) { return a - b })
     var vmax = sample.length ? sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.997))] : 1
-    heatModel = { tf: tf, vis: vis, t0: t0, ivMs: ivMs, nCols: nCols, lo: lo, hi: hi, bins: bins, grid: grid, prof: prof, vmax: vmax, last: last, active: activeAll }
+    // leicht glätten (vertikal 1-2-1), damit Zonen als Bänder statt als Einzellinien erscheinen
+    var sg = new Float32Array(grid.length)
+    for (var cI = 0; cI < nCols; cI++) {
+      var base = cI * bins
+      for (var bI = 0; bI < bins; bI++) {
+        var a0 = bI > 0 ? grid[base + bI - 1] : grid[base + bI], a2 = bI < bins - 1 ? grid[base + bI + 1] : grid[base + bI]
+        sg[base + bI] = (a0 + 2 * grid[base + bI] + a2) / 4
+      }
+    }
+    grid = sg
+    var sp = new Float32Array(bins)
+    for (var pI = 0; pI < bins; pI++) sp[pI] = ((pI > 0 ? prof[pI - 1] : prof[pI]) + 2 * prof[pI] + (pI < bins - 1 ? prof[pI + 1] : prof[pI])) / 4
+    prof = sp
+    // stärkste offene Zonen je Seite (lokale Maxima mit Mindestabstand)
+    var zones = [], pmx = 0
+    for (var zI = 0; zI < bins; zI++) if (prof[zI] > pmx) pmx = prof[zI]
+    if (pmx > 0) {
+      var order = []
+      for (var oI = 0; oI < bins; oI++) if (prof[oI] >= pmx * 0.3) order.push(oI)
+      order.sort(function (a, b) { return prof[b] - prof[a] })
+      var minSep = Math.round(bins * 0.035), cnt = { up: 0, dn: 0 }
+      order.forEach(function (bI) {
+        var price = hi - (bI + 0.5) / bins * (hi - lo), side = price > last ? 'up' : 'dn'
+        if (cnt[side] >= 3) return
+        if (zones.some(function (z) { return Math.abs(z.bin - bI) < minSep })) return
+        if (Math.abs(price / last - 1) < 0.002) return
+        zones.push({ bin: bI, price: price, side: side, v: prof[bI] / pmx }); cnt[side]++
+      })
+    }
+    heatModel = { tf: tf, vis: vis, t0: t0, ivMs: ivMs, nCols: nCols, lo: lo, hi: hi, bins: bins, grid: grid, prof: prof, vmax: vmax, last: last, active: activeAll, zones: zones }
   }
 
   function drawHeat(ui) {
     var cv = ui.heatCanvas, wrap = ui.heatWrap
     var w = Math.max(280, wrap.clientWidth)
-    var h = w >= 700 ? Math.round(Math.max(380, Math.min(760, window.innerHeight - 330))) : Math.round(Math.max(340, Math.min(560, w * 0.95)))
+    var h = w >= 700 ? Math.round(Math.max(380, Math.min(760, window.innerHeight - 330))) : Math.round(Math.max(360, Math.min(600, w * 1.12)))
     var ctx = setupCanvas(cv, w, h)
     var muted = cssVar('--text-muted', '#8a93a6'), hair = cssVar('--hairline', '#1c2333')
     var M = heatModel
@@ -345,13 +383,15 @@
       ctx.fillText(state.loading ? 'Lade Kursdaten …' : 'Keine Daten für diese Auswahl.', w / 2, h / 2)
       return
     }
-    var profW = w < 520 ? 34 : 64, axisW = w < 520 ? 52 : 64, top = 8, bottom = 22
+    var profW = w < 520 ? 40 : 70, axisW = w < 520 ? 52 : 64, top = 8, bottom = 22
     var cw = w - profW - axisW - 4, ch = h - top - bottom
     var x0 = 0, y0 = top
     function yOf(p) { return y0 + (M.hi - p) / (M.hi - M.lo) * ch }
     function xOfCol(c) { return x0 + (c + 0.5) / M.nCols * cw }
 
     // Heatmap-Bild
+    var CT = CONTRAST[state.contrast] || CONTRAST.mid
+    ctx.fillStyle = 'rgba(6,9,18,0.55)'; ctx.fillRect(x0, y0, cw, ch)
     var off = document.createElement('canvas')
     off.width = M.nCols; off.height = M.bins
     var octx = off.getContext('2d'), img = octx.createImageData(M.nCols, M.bins)
@@ -359,11 +399,11 @@
       for (var b = 0; b < M.bins; b++) {
         var v = M.grid[c * M.bins + b]
         if (v <= 0) continue
-        var t = Math.pow(Math.min(1, v / M.vmax), 0.85)
-        if (t < 0.03) continue
+        var t = Math.pow(Math.min(1, v / M.vmax), CT.g)
+        if (t < CT.th) continue
         var col = cmap(t), idx = (b * M.nCols + c) * 4
         img.data[idx] = col[0]; img.data[idx + 1] = col[1]; img.data[idx + 2] = col[2]
-        img.data[idx + 3] = Math.round(255 * Math.min(1, 0.22 + t * 1.1))
+        img.data[idx + 3] = Math.round(255 * Math.min(1, 0.35 + t * 0.9))
       }
     }
     octx.putImageData(img, 0, 0)
@@ -372,7 +412,7 @@
     ctx.imageSmoothingEnabled = true
 
     // Gitter + Preisachse
-    var step = niceStep(M.hi - M.lo, 6)
+    var step = niceStep(M.hi - M.lo, w < 520 ? 7 : 9)
     ctx.font = '10px "JetBrains Mono", ui-monospace, monospace'
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     for (var p = Math.ceil(M.lo / step) * step; p < M.hi; p += step) {
@@ -383,6 +423,11 @@
 
     // Kerzen
     var bw = Math.max(1, cw / M.nCols * 0.62)
+    // dunkler Schatten unter den Kerzen für Kontrast zur Heatmap
+    ctx.strokeStyle = 'rgba(5,8,16,0.85)'; ctx.lineWidth = Math.max(2.5, bw + 2)
+    ctx.beginPath()
+    for (var s0 = 0; s0 < M.nCols; s0++) { var ks = M.vis[s0], xs = xOfCol(s0); ctx.moveTo(xs, yOf(ks.h) - 1); ctx.lineTo(xs, yOf(ks.l) + 1) }
+    ctx.stroke()
     for (var i = 0; i < M.nCols; i++) {
       var k = M.vis[i], x = xOfCol(i), up = k.c >= k.o
       ctx.strokeStyle = ctx.fillStyle = up ? '#22c55e' : '#ef4444'
@@ -413,10 +458,35 @@
         var len = Math.max(1, pv / pmax * (profW - 4))
         var yb = y0 + r * binH
         var price = M.hi - (r + 0.5) / M.bins * (M.hi - M.lo)
-        ctx.fillStyle = price > M.last ? 'rgba(239,68,68,0.85)' : 'rgba(34,197,94,0.85)'
+        ctx.fillStyle = price > M.last ? 'rgba(34,211,238,0.85)' : 'rgba(248,113,113,0.85)'
         ctx.fillRect(px + 2, yb, len, Math.max(1, binH * 0.8))
       }
     }
+
+    ctx.font = 'bold 9px "JetBrains Mono", ui-monospace, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ;[['SHORT', C_SHORT, y0 + 7], ['LONG', C_LONG, y0 + ch - 7]].forEach(function (L) {
+      var tw2 = ctx.measureText(L[0]).width + 6
+      ctx.fillStyle = 'rgba(6,9,18,0.9)'; roundRect(ctx, px + 1, L[2] - 6, tw2, 12, 3); ctx.fill()
+      ctx.fillStyle = L[1]; ctx.fillText(L[0], px + 4, L[2])
+    })
+
+    // stärkste Zonen markieren
+    ctx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle'
+    var placed = []
+    ;(M.zones || []).forEach(function (z) {
+      var yz = yOf(z.price), col = z.side === 'up' ? C_SHORT : C_LONG
+      if (Math.abs(yz - yl) < 12) return
+      ctx.strokeStyle = col; ctx.globalAlpha = 0.9; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4])
+      ctx.beginPath(); ctx.moveTo(x0 + cw * 0.55, yz); ctx.lineTo(x0 + cw, yz); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1
+      var pc = (z.price / M.last - 1) * 100
+      var txt = (z.side === 'up' ? '▲ ' : '▼ ') + fmtPrice(z.price, M.last) + '  ' + (pc >= 0 ? '+' : '−') + Math.abs(pc).toFixed(1).replace('.', ',') + ' %'
+      var tw = ctx.measureText(txt).width + 10, lx = x0 + cw - tw - 4, ly = yz
+      for (var pI = 0; pI < placed.length; pI++) if (Math.abs(placed[pI] - ly) < 18) ly = placed[pI] + (ly >= placed[pI] ? 18 : -18)
+      placed.push(ly)
+      ctx.fillStyle = 'rgba(6,9,18,0.88)'; roundRect(ctx, lx, ly - 8, tw, 16, 4); ctx.fill()
+      ctx.strokeStyle = col; ctx.lineWidth = 1; roundRect(ctx, lx, ly - 8, tw, 16, 4); ctx.stroke()
+      ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(txt, lx + 5, ly)
+    })
 
     // Zeitachse
     ctx.font = '10px "JetBrains Mono", ui-monospace, monospace'; ctx.fillStyle = muted; ctx.textBaseline = 'alphabetic'
@@ -664,17 +734,17 @@
     '.lrh-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}' +
     '.lrh-legend b{color:var(--text);font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:600}' +
     '.lrh-ratio{padding:6px 14px 0;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;color:#facc15}' +
-    '.lrh-scale{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:4px 14px 0;font-size:11px;color:var(--text-muted)}' +
-    '.lrh-scale span.g{width:90px;height:6px;border-radius:3px;background:linear-gradient(90deg,#10204a,#1e508c,#20a096,#78d250,#fde725)}' +
+    '.lrh-scale{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;justify-content:flex-end;padding:8px 14px 0;font-size:11px;color:var(--text-muted)}' +
+    '.lrh-scale span.g{width:90px;height:6px;border-radius:3px;background:linear-gradient(90deg,#16104e,#6a00a8,#cb4679,#f89540,#f5f83c)}.lrh-scale i{display:inline-block;width:14px;height:0;border-top:2px dashed;vertical-align:middle;margin:0 4px 0 10px}' +
     '.lrh-moves{padding:4px 14px 14px}' +
     '.lrh-moves-head{margin-top:12px;font-size:12px;color:var(--text-muted)}' +
     '.lrh-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:6px;border:1px solid var(--hairline);border-radius:6px;overflow:hidden}' +
     '.lrh-tile{padding:10px 10px 12px;border-right:1px solid var(--hairline)}.lrh-tile:last-child{border-right:0}' +
-    '.lrh-tile-m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-weight:700}.lrh-tile-m.dn{color:#f87171}.lrh-tile-m.up{color:#4ade80}' +
+    '.lrh-tile-m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-weight:700}.lrh-tile-m.dn{color:#f87171}.lrh-tile-m.up{color:#22d3ee}' +
     '.lrh-tile-v{margin-top:4px;font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}' +
     '@media(max-width:420px){.lrh-tile{padding:8px 6px 10px}.lrh-tile-v{font-size:12px}}' +
     '.lrh-bar{margin-top:8px;height:4px;border-radius:2px;background:var(--hairline);overflow:hidden}' +
-    '.lrh-bar span{display:block;height:100%;border-radius:2px;margin-left:auto}.lrh-bar span.dn{background:#4ade80}.lrh-bar span.up{background:#4ade80}' +
+    '.lrh-bar span{display:block;height:100%;border-radius:2px;margin-left:auto}.lrh-bar span.dn{background:#f87171}.lrh-bar span.up{background:#22d3ee}' +
     '.lrh-note{padding:10px 14px 14px;font-size:11.5px;line-height:1.5;color:var(--text-muted)}' +
     '.lrh-err{color:#f87171}'
 
@@ -729,7 +799,7 @@
     var ctr1 = el('div', 'lrh-ctrls')
     h1.appendChild(ctr1)
     c1.appendChild(h1)
-    var scale = el('div', 'lrh-scale', 'Weniger <span class="g"></span> Mehr')
+    var scale = el('div', 'lrh-scale', '<span style="white-space:nowrap">Modell-Dichte: wenig <span class="g" style="display:inline-block;vertical-align:middle"></span> viel</span><span style="white-space:nowrap"><i style="color:#22d3ee"></i>Short-Zone</span><span style="white-space:nowrap"><i style="color:#f87171"></i>Long-Zone</span>')
     c1.appendChild(scale)
     var hw = el('div', 'lrh-cv'), hc = el('canvas')
     hw.appendChild(hc); c1.appendChild(hw)
@@ -808,6 +878,9 @@
     }))
     ui.ctr1.appendChild(seg(TFS.map(function (t) { return { key: t.key, label: t.label } }), state.tf, function (k) {
       state.tf = k; save(); renderControls(); load(true)
+    }))
+    ui.ctr1.appendChild(seg(Object.keys(CONTRAST).map(function (k) { return { key: k, label: CONTRAST[k].label } }), state.contrast, function (k) {
+      state.contrast = k; save(); renderControls(); redraw()
     }))
     ui.ctr2.innerHTML = ''
     ui.ctr2.appendChild(seg(MAP_TFS, state.mapTf, function (k) {

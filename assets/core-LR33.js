@@ -1,7 +1,7 @@
 /* LIQRADAR v26 — Grundeinstellungen (wird vor der App geladen) */
 (function () {
   'use strict'
-  var VERSION = '32'
+  var VERSION = '33'
   var KEY = 'liqradar-prefs'
   var DEF = {
     startMode: 'live', // live | sim | last
