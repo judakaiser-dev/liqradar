@@ -62,6 +62,10 @@
     hoverMap: null,
     contrast: 'mid',
     mapView: 'side',
+    pick: null,
+    near: 0.5,
+    alarmMsg: '',
+    alarmErr: false,
   }
   try {
     var saved = JSON.parse(localStorage.getItem('liqradar-heatmap') || '{}')
@@ -390,6 +394,8 @@
     var x0 = 0, y0 = top
     function yOf(p) { return y0 + (M.hi - p) / (M.hi - M.lo) * ch }
     function xOfCol(c) { return x0 + (c + 0.5) / M.nCols * cw }
+    M.geo = { x0: x0, y0: y0, cw: cw, ch: ch }
+    M.hits = []
 
     // Heatmap-Bild
     var CT = CONTRAST[state.contrast] || CONTRAST.mid
@@ -488,7 +494,26 @@
       ctx.fillStyle = 'rgba(6,9,18,0.88)'; roundRect(ctx, lx, ly - 8, tw, 16, 4); ctx.fill()
       ctx.strokeStyle = col; ctx.lineWidth = 1; roundRect(ctx, lx, ly - 8, tw, 16, 4); ctx.stroke()
       ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(txt, lx + 5, ly)
+      M.hits.push({ x: lx - 4, y: ly - 12, w: tw + 8, h: 24, price: z.price, label: z.side === 'up' ? 'Short-Zone' : 'Long-Zone' })
     })
+
+    // gesetzte Wecker und aktuelle Auswahl
+    var myAlarms = (window.__lrPush ? window.__lrPush.alarms() : []).filter(function (a) { return a.coin === state.coin })
+    ctx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'
+    myAlarms.forEach(function (a) {
+      if (a.price <= M.lo || a.price >= M.hi) return
+      var ya = yOf(a.price)
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1; ctx.setLineDash([2, 3])
+      ctx.beginPath(); ctx.moveTo(x0, ya); ctx.lineTo(x0 + cw, ya); ctx.stroke(); ctx.setLineDash([])
+      var t2 = '⏰ ' + fmtPrice(a.price, M.last), w2 = ctx.measureText(t2).width + 8
+      ctx.fillStyle = 'rgba(6,9,18,0.9)'; roundRect(ctx, x0 + 4, ya - 8, w2, 16, 3); ctx.fill()
+      ctx.fillStyle = '#facc15'; ctx.fillText(t2, x0 + 8, ya)
+    })
+    if (state.pick && state.pick.coin === state.coin && state.pick.price > M.lo && state.pick.price < M.hi) {
+      var yp = yOf(state.pick.price)
+      ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.2
+      ctx.beginPath(); ctx.moveTo(x0, yp); ctx.lineTo(x0 + cw, yp); ctx.stroke(); ctx.globalAlpha = 1
+    }
 
     // Zeitachse
     ctx.font = '10px "JetBrains Mono", ui-monospace, monospace'; ctx.fillStyle = muted; ctx.textBaseline = 'alphabetic'
@@ -721,6 +746,56 @@
     }
   }
 
+  /* ---------- Zonen-Wecker ---------- */
+  function roundPrice(p) { var d = p >= 1000 ? 0 : p >= 100 ? 1 : p >= 1 ? 3 : 5; var f = Math.pow(10, d); return Math.round(p * f) / f }
+  var NEARS = [{ key: 0, label: 'Genau' }, { key: 0.5, label: '0,5 % davor' }, { key: 1, label: '1 % davor' }]
+  function renderAlarm() {
+    var ui = current
+    if (!ui || !ui.alarm) return
+    var PU = window.__lrPush, M = heatModel, box = ui.alarm
+    var pushOn = !!(window.__lrPrefs && window.__lrPrefs.get().push && window.__lrPrefs.get().push.on)
+    var h = '<div class="lrh-al-head">⏰ Zonen-Wecker</div>'
+    if (!pushOn) {
+      h += '<div class="lrh-al-hint">Wecker klingeln per Push, auch bei geschlossener App. Schalte dafür zuerst <a href="#/einstellungen">Push vom Server</a> unter Setup → Mitteilungen ein.</div>'
+    } else if (state.pick && state.pick.coin === state.coin && M) {
+      var pc = (state.pick.price / M.last - 1) * 100
+      h += '<div class="lrh-al-pick">Wecker für <b>' + state.coin + ' ' + fmtPrice(state.pick.price, M.last) + '</b> <span class="' + (pc >= 0 ? 'up' : 'dn') + '">(' + (pc >= 0 ? '+' : '−') + nf1.format(Math.abs(pc)) + ' %)</span>' + (state.pick.label ? ' · ' + state.pick.label : '') + '</div>' +
+        '<div class="lrh-al-row"><div class="lrh-seg">' + NEARS.map(function (n) { return '<button type="button" data-near="' + n.key + '" class="' + (state.near === n.key ? 'on' : '') + '">' + n.label + '</button>' }).join('') + '</div>' +
+        '<button type="button" class="lrh-al-set" data-al="set">Wecker setzen</button><button type="button" class="lrh-al-x" data-al="cancel" aria-label="Auswahl verwerfen">✕</button></div>'
+    } else {
+      h += '<div class="lrh-al-hint">Tippe auf eine markierte Zone oder irgendwo in die Heatmap, um dort einen Wecker zu setzen. Er klingelt einmal und ist dann erledigt.</div>'
+    }
+    if (state.alarmMsg) h += '<div class="lrh-al-msg' + (state.alarmErr ? ' err' : '') + '">' + state.alarmMsg + '</div>'
+    var list = PU ? PU.alarms() : []
+    if (pushOn && list.length) {
+      h += '<div class="lrh-al-list">' + list.map(function (a) {
+        return '<span class="lrh-al-chip">' + a.coin + ' ' + (a.dir === 'up' ? '▲' : '▼') + ' ' + fmtPrice(a.price, a.price) + (a.near ? ' · ' + nf1.format(a.near) + ' % davor' : '') +
+          '<button type="button" data-del="' + a.id + '" aria-label="Wecker löschen">✕</button></span>'
+      }).join('') + '</div>'
+    }
+    box.innerHTML = h
+    Array.prototype.forEach.call(box.querySelectorAll('[data-near]'), function (b) {
+      b.addEventListener('click', function () { state.near = +b.getAttribute('data-near'); renderAlarm() })
+    })
+    var setB = box.querySelector('[data-al="set"]')
+    if (setB) setB.addEventListener('click', function () {
+      setB.disabled = true
+      var p = state.pick
+      PU.addAlarm(p.coin, p.price, heatModel.last, state.near, p.label).then(function () {
+        state.alarmMsg = 'Wecker gesetzt: ' + p.coin + ' ' + fmtPrice(p.price, p.price) + '. Du bekommst eine Mitteilung, sobald der Kurs ' + (state.near ? 'bis auf ' + nf1.format(state.near) + ' % herankommt.' : 'die Marke erreicht.')
+        state.alarmErr = false; state.pick = null; renderAlarm(); redraw()
+      }, function (e) {
+        state.alarmMsg = String(e && e.message) === 'push-aus' ? 'Push ist auf diesem Gerät nicht aktiv.' : 'Konnte nicht speichern: ' + esc(String(e && e.message || e)); state.alarmErr = true; renderAlarm()
+      })
+    })
+    var cB = box.querySelector('[data-al="cancel"]')
+    if (cB) cB.addEventListener('click', function () { state.pick = null; state.alarmMsg = ''; renderAlarm(); redraw() })
+    Array.prototype.forEach.call(box.querySelectorAll('[data-del]'), function (b) {
+      b.addEventListener('click', function () { PU.delAlarm(b.getAttribute('data-del')).then(function () { state.alarmMsg = ''; renderAlarm(); redraw() }, function () {}) })
+    })
+  }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] }) }
+
   /* ---------- Bewegungs-Kacheln ---------- */
   function renderMoves(ui) {
     var M = heatModel
@@ -790,7 +865,7 @@
     '.lrh-bar{margin-top:8px;height:4px;border-radius:2px;background:var(--hairline);overflow:hidden}' +
     '.lrh-bar span{display:block;height:100%;border-radius:2px;margin-left:auto}.lrh-bar span.dn{background:#f87171}.lrh-bar span.up{background:#22d3ee}' +
     '.lrh-note{padding:10px 14px 14px;font-size:11.5px;line-height:1.5;color:var(--text-muted)}' +
-    '.lrh-err{color:#f87171}.lrh-more summary{cursor:pointer;color:var(--text);font-size:12px;list-style:none}.lrh-more summary::-webkit-details-marker{display:none}.lrh-more[open] summary{margin-bottom:6px}'
+    '.lrh-err{color:#f87171}.lrh-alarm{margin:8px 14px 0;padding:10px 12px;border:1px solid var(--hairline);border-radius:8px;background:var(--panel-2);font-size:12.5px;color:var(--text-muted)}.lrh-al-head{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#facc15;margin-bottom:6px}.lrh-al-hint{line-height:1.5}.lrh-al-hint a{color:var(--live)}.lrh-al-pick{color:var(--text);margin-bottom:8px}.lrh-al-pick .up{color:#22d3ee}.lrh-al-pick .dn{color:#f87171}.lrh-al-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.lrh-al-set{font:600 12px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:6px;border:0;background:#facc15;color:#111;cursor:pointer}.lrh-al-set:disabled{opacity:.6}.lrh-al-x{padding:7px 10px;border-radius:6px;border:1px solid var(--hairline);background:transparent;color:var(--text-muted);cursor:pointer}.lrh-al-msg{margin-top:8px;color:#4ade80;line-height:1.45}.lrh-al-msg.err{color:#f87171}.lrh-al-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.lrh-al-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 4px 4px 8px;border-radius:5px;border:1px solid #facc1555;color:#facc15;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px}.lrh-al-chip button{border:0;background:transparent;color:var(--text-muted);cursor:pointer;padding:2px 4px;font-size:11px}.lrh-more summary{cursor:pointer;color:var(--text);font-size:12px;list-style:none}.lrh-more summary::-webkit-details-marker{display:none}.lrh-more[open] summary{margin-bottom:6px}'
 
   function el(tag, cls, html) {
     var e = document.createElement(tag)
@@ -847,6 +922,8 @@
     c1.appendChild(scale)
     var hw = el('div', 'lrh-cv'), hc = el('canvas')
     hw.appendChild(hc); c1.appendChild(hw)
+    var alarmBox = el('div', 'lrh-alarm')
+    c1.appendChild(alarmBox)
     var movesHead = el('div', 'lrh-moves')
     c1.appendChild(movesHead)
     main.appendChild(c1)
@@ -873,7 +950,7 @@
       'Antippen bzw. Ziehen über die Karten zeigt Details.'))
     main.appendChild(c2)
 
-    var ui = { root: root, upd: upd, sub1: sub1, ctr1: ctr1, ctr2: ctr2, heatWrap: hw, heatCanvas: hc, moves: movesHead, sub2: sub2, legend: legend, ratio: ratio, mapWrap: mw, mapCanvas: mc }
+    var ui = { root: root, upd: upd, sub1: sub1, ctr1: ctr1, ctr2: ctr2, heatWrap: hw, heatCanvas: hc, moves: movesHead, alarm: alarmBox, sub2: sub2, legend: legend, ratio: ratio, mapWrap: mw, mapCanvas: mc }
     current = ui
 
     function pointer(cv, key) {
@@ -887,6 +964,20 @@
       cv.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') { state[key] = null; redraw() } })
     }
     pointer(hc, 'hoverHeat')
+    // Antippen: Preis für einen Wecker auswählen (markierte Zone oder beliebige Stelle)
+    hc.addEventListener('click', function (e) {
+      var M = heatModel
+      if (!M || !M.geo) return
+      var r = hc.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, g = M.geo
+      var hit = (M.hits || []).filter(function (h) { return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h })[0]
+      if (hit) state.pick = { coin: state.coin, price: roundPrice(hit.price), label: hit.label }
+      else if (x >= g.x0 && x <= g.x0 + g.cw && y >= g.y0 && y <= g.y0 + g.ch) state.pick = { coin: state.coin, price: roundPrice(M.hi - (y - g.y0) / g.ch * (M.hi - M.lo)), label: '' }
+      else return
+      state.alarmMsg = ''; state.alarmErr = false
+      renderAlarm(); redraw()
+    })
+    window.addEventListener('lr-alarms', function () { if (current) { renderAlarm(); redraw() } })
+    if (window.__lrPush) window.__lrPush.listAlarms().catch(function () {}).then(function () { renderAlarm() })
     pointer(mc, 'hoverMap')
 
     if ('ResizeObserver' in window) {
@@ -949,6 +1040,7 @@
     ui.upd.textContent = state.loading ? 'LÄDT …' : state.updated ? 'STAND ' + pad2(state.updated.getHours()) + ':' + pad2(state.updated.getMinutes()) + ':' + pad2(state.updated.getSeconds()) : ''
     drawHeat(ui)
     renderMoves(ui)
+    renderAlarm()
     // Legende Karte 2
     var M = mapModel
     if (M) {

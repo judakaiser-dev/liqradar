@@ -1,4 +1,4 @@
-/* LIQRADAR v31 — Push vom Server (auch bei geschlossener App)
+/* LIQRADAR v35 — Push vom Server (+ Zonen-Wecker) (auch bei geschlossener App)
    Meldet das Gerät beim eigenen Push-Dienst (Cloudflare Worker) an. Der Dienst prüft jede Minute
    große Liquidationen und Kursbewegungen (OKX), US-Termine und schickt um 08:00 einen Überblick.
    Einstellungen unter Setup → Mitteilungen. */
@@ -86,7 +86,25 @@
     return getSub().then(function (s) { return s && p && p.push.on ? 'on' : 'off' }, function () { return 'off' })
   }
 
-  window.__lrPush = { enable: enable, disable: disable, sync: sync, test: test, status: status, api: API }
+  // Zonen-Wecker (liegen auf dem Server, damit sie auch bei geschlossener App klingeln)
+  var alarmCache = []
+  function alarmCall(path, extra) {
+    return getSub().then(function (sub) {
+      if (!sub || !(prefs() && prefs().push.on)) throw new Error('push-aus')
+      var b = { endpoint: sub.endpoint }
+      for (var k in extra || {}) b[k] = extra[k]
+      return post(path, b)
+    }).then(function (r) { alarmCache = r.alarms || []; try { window.dispatchEvent(new Event('lr-alarms')) } catch (e) {} return alarmCache })
+  }
+  function addAlarm(coin, price, ref, near, label) { return alarmCall('/alarm/add', { coin: coin, price: price, ref: ref, near: near, label: label || '' }) }
+  function delAlarm(id) { return alarmCall('/alarm/del', { id: id }) }
+  function listAlarms() { return alarmCall('/alarm/list') }
+
+  window.__lrPush = {
+    enable: enable, disable: disable, sync: sync, test: test, status: status, api: API,
+    addAlarm: addAlarm, delAlarm: delAlarm, listAlarms: listAlarms,
+    alarms: function () { return alarmCache },
+  }
 
   // Beim Start: Anmeldung auffrischen (falls der Browser das Abo erneuert hat)
   if (document.readyState === 'complete') sync()
