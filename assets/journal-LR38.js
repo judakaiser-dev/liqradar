@@ -1,4 +1,4 @@
-/* LIQRADAR Journal v36 — Trade planen, festhalten, auswerten.
+/* LIQRADAR Journal v38 — Trade planen, festhalten, auswerten.
    Teilt sich Herkunft, Daten und Push-Dienst mit LIQRADAR. Keine Anlageberatung. */
 (function () {
   'use strict'
@@ -195,6 +195,13 @@
     return s
   }
 
+  /* ---------- Bausteine (weitere Dateien docken hier an) ---------- */
+  var J = window.__lrJ = window.__lrJ || {}
+  J.views = J.views || {}
+  J.hooks = J.hooks || {}
+  var ORDER = ['plan', 'trades', 'stats', 'portfolio', 'alarms', 'more']
+  var LABELS = { plan: 'Planen', trades: 'Trades', stats: 'Auswertung', portfolio: 'Portfolio', alarms: 'Alarme', more: 'Mehr' }
+
   /* ---------- Oberfläche ---------- */
   var root = document.getElementById('app')
   var view = 'plan', filter = 'open', closing = null, editing = null, lastCalc = null, zones = null, snap = null, snapCoin = null, flash = ''
@@ -205,7 +212,7 @@
     var q = h.split('?'), v = q[0] || 'plan'
     params = {}
     ;(q[1] || '').split('&').forEach(function (kv) { if (!kv) return; var p = kv.split('='); params[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || '') })
-    view = ['plan', 'trades', 'stats', 'more'].indexOf(v) >= 0 ? v : 'plan'
+    view = ORDER.indexOf(v) >= 0 && (['plan', 'trades', 'stats', 'more'].indexOf(v) >= 0 || J.views[v]) ? v : 'plan'
     if (view === 'plan' && params.coin && COINS.indexOf(params.coin) >= 0) { db.draft.coin = params.coin; save(true) }
     render()
     if (view === 'plan') refreshMarket(false)
@@ -230,10 +237,12 @@
     plan: '<path d="M5 3h14v18H5zM8 7h8M8 11h2M12 11h2M16 11v6M8 15h2M12 15h2M8 19h2M12 19h2"/>',
     trades: '<path d="M4 6h16M4 12h16M4 18h10"/>',
     stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-    more: '<path d="M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M12 8v4l3 2"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/><path d="M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/>',
+    portfolio: '<path d="M3 7h18v13H3zM3 7l2-4h14l2 4M16 13h2"/>',
+    alarms: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/>',
   }
   function nav() {
-    var items = [['plan', 'Planen'], ['trades', 'Trades'], ['stats', 'Auswertung'], ['more', 'Sync & Mehr']]
+    var items = ORDER.filter(function (k) { return ['plan', 'trades', 'stats', 'more'].indexOf(k) >= 0 || J.views[k] }).map(function (k) { return [k, LABELS[k]] })
     return '<nav class="j-nav" aria-label="Hauptnavigation">' + items.map(function (it) {
       return '<a href="#/' + it[0] + '" class="' + (view === it[0] ? 'on' : '') + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[it[0]] + '</svg><span>' + it[1] + '</span></a>'
     }).join('') + '</nav>'
@@ -250,12 +259,15 @@
     if (view === 'plan') html += viewPlan()
     else if (view === 'trades') html += viewTrades()
     else if (view === 'stats') html += viewStats()
+    else if (J.views[view]) html += J.views[view].render()
     else html += viewMore()
     html += '</main>' + nav()
+    if (J.hooks.overlay) html += J.hooks.overlay() || ''
     root.innerHTML = html
     flash = ''
     if (view === 'plan') renderPlanResult()
-    if (view === 'stats') drawEquity()
+    if (view === 'stats') { drawEquity(); if (J.hooks.afterStats) J.hooks.afterStats() }
+    if (J.views[view] && J.views[view].after) J.views[view].after()
   }
 
   /* ----- Planen ----- */
@@ -267,7 +279,7 @@
   }
   function viewPlan() {
     var d = db.draft, s = db.set
-    var h = '<section class="j-card"><div class="j-card-h"><div class="j-title">Trade planen</div><div class="j-sub">Positionsgröße aus deinem Risiko, Liquidationspreis und Zonen aus dem LIQRADAR-Modell.</div></div><div class="j-body">'
+    var h = (J.hooks.planTop ? J.hooks.planTop() : '') + '<section class="j-card"><div class="j-card-h"><div class="j-title">Trade planen</div><div class="j-sub">Positionsgröße aus deinem Risiko, Liquidationspreis und Zonen aus dem LIQRADAR-Modell.</div></div><div class="j-body">'
     if (params.level) {
       var lv = num(params.level)
       h += '<div class="j-mark">Marke aus LIQRADAR: <b>' + fmtP(lv) + '</b><div class="j-mark-b"><button type="button" data-act="mark" data-to="stop">als Stop</button><button type="button" data-act="mark" data-to="target">als Ziel</button><button type="button" data-act="mark" data-to="entry">als Einstieg</button><button type="button" data-act="mark-x" aria-label="Marke ausblenden">✕</button></div></div>'
@@ -339,10 +351,11 @@
   }
   function kpi(l, v, s, hl) { return '<div class="j-kpi' + (hl ? ' hl' : '') + '"><small>' + l + '</small><b>' + v + '</b><span>' + s + '</span></div>' }
 
-  function saveTrade(open) {
+  function saveTrade(open, skipRules) {
     var r = calc(db.draft)
+    if (open && !skipRules && J.hooks.beforeOpen && r.ok) { J.hooks.beforeOpen(r, function () { saveTrade(true, true) }); return }
     if (!r.ok) { flash = '⚠ Bitte zuerst Einstieg und einen gültigen Stop eingeben.'; render(); return }
-    if (r.warn.length && !confirm('Es gibt ' + r.warn.length + ' Warnung' + (r.warn.length > 1 ? 'en' : '') + ' zu diesem Trade:\n\n• ' + r.warn.join('\n• ') + '\n\nTrotzdem speichern?')) return
+    if (!skipRules && r.warn.length && !confirm('Es gibt ' + r.warn.length + ' Warnung' + (r.warn.length > 1 ? 'en' : '') + ' zu diesem Trade:\n\n• ' + r.warn.join('\n• ') + '\n\nTrotzdem speichern?')) return
     var d = db.draft
     var t = {
       id: uid(), coin: d.coin, side: d.side, entry: r.entry, stop: r.stop, target: r.rr != null ? r.target : null,
@@ -350,6 +363,7 @@
       status: open ? 'open' : 'plan', createdAt: Date.now(), openedAt: open ? Date.now() : null,
       warn: r.warn.slice(0, 5), snap: snap && snap.coin === d.coin ? snap : null, zoneStop: !!zoneAt(zones, r.stop), alarms: [],
     }
+    if (open && J.hooks.flagsForOpen) t.flags = J.hooks.flagsForOpen(t, r)
     touch(t)
     db.trades.unshift(t)
     db.draft = { coin: d.coin, side: d.side, entry: '', stop: '', target: '', notes: '', setup: d.setup }
@@ -376,17 +390,18 @@
     var h = '<article class="j-trade ' + t.status + '"><div class="j-t-head"><b>' + t.coin + '</b><span class="j-side ' + (long ? 'l' : 's') + '">' + (long ? '▲ Long' : '▼ Short') + '</span>' +
       (t.setup ? '<span class="j-tag">' + esc(t.setup) + '</span>' : '') +
       '<span class="j-st">' + ({ plan: 'Geplant', open: 'Offen', closed: 'Geschlossen' })[t.status] + '</span></div>'
-    h += '<div class="j-t-grid"><div><small>Einstieg</small>' + fmtP(t.entry) + '</div><div><small>Stop</small>' + fmtP(t.stop) + '</div><div><small>Ziel</small>' + fmtP(t.target) + '</div><div><small>Größe</small>' + fmtQty(t.qty) + '</div></div>'
+    h += '<div class="j-t-grid"><div><small>Einstieg</small>' + fmtP(t.entry) + '</div><div><small>' + (t.src ? 'Ausstieg' : 'Stop') + '</small>' + fmtP(t.src ? t.exit : t.stop) + '</div><div><small>' + (t.src ? 'Quelle' : 'Ziel') + '</small>' + (t.src ? esc(t.src) : fmtP(t.target)) + '</div><div><small>Größe</small>' + (t.qty ? fmtQty(t.qty) : '–') + '</div></div>'
     if (t.status === 'open' && P) {
       var upnl = (P - t.entry) * t.qty * (long ? 1 : -1)
-      h += '<div class="j-t-live">Kurs ' + fmtP(P) + ' · offen <b class="' + (upnl >= 0 ? 'pos' : 'neg') + '">' + fmtUsd(upnl) + ' (' + fmtR(upnl / t.risk) + ')</b></div>'
+      h += '<div class="j-t-live">Kurs ' + fmtP(P) + ' · offen <b class="' + (upnl >= 0 ? 'pos' : 'neg') + '">' + fmtUsd(upnl) + (t.risk ? ' (' + fmtR(upnl / t.risk) + ')' : '') + '</b>' + (t.liqPx ? ' · Liquidation ' + fmtP(t.liqPx) : '') + '</div>'
     }
     if (t.status === 'closed') {
-      h += '<div class="j-t-res"><b class="' + (t.pnl >= 0 ? 'pos' : 'neg') + '">' + fmtUsd(t.pnl) + ' · ' + fmtR(t.r) + '</b> <span>Ausstieg ' + fmtP(t.exit) + ' · ' + fmtDate(t.closedAt) + '</span></div>'
+      h += '<div class="j-t-res"><b class="' + (t.pnl >= 0 ? 'pos' : 'neg') + '">' + fmtUsd(t.pnl) + (isFinite(t.r) && t.r !== null ? ' · ' + fmtR(t.r) : '') + '</b> <span>Ausstieg ' + fmtP(t.exit) + ' · ' + fmtDate(t.closedAt) + '</span></div>'
     }
     var meta = []
     if (t.snap) meta.push('Tageslage: <b style="color:' + (t.snap.top >= 0 ? LV[t.snap.top].c : '#94a3b8') + '">' + esc(t.snap.level) + '</b>')
     if (t.zoneStop) meta.push('<span class="neg">Stop in Zone</span>')
+    if (J.hooks.cardMeta) meta = meta.concat(J.hooks.cardMeta(t))
     meta.push((t.openedAt ? 'eröffnet ' + fmtDate(t.openedAt) : 'geplant ' + fmtDate(t.createdAt)))
     if (t.alarms && t.alarms.length) meta.push('🔔 ' + t.alarms.length + ' Alarm' + (t.alarms.length > 1 ? 'e' : ''))
     h += '<div class="j-t-meta">' + meta.join(' · ') + '</div>'
@@ -394,6 +409,7 @@
     if (closing === t.id) {
       h += '<div class="j-close"><label class="j-f"><span>Ausstiegskurs</span><div class="j-in"><input name="exit" inputmode="decimal" autocomplete="off" value="' + esc(fmtIn(P || '')) + '"></div></label>' +
         '<div class="j-mark-b"><button type="button" data-act="exit-fill" data-v="' + t.stop + '">Stop</button>' + (t.target ? '<button type="button" data-act="exit-fill" data-v="' + t.target + '">Ziel</button>' : '') + (P ? '<button type="button" data-act="exit-fill" data-v="' + P + '">Kurs jetzt</button>' : '') + '</div>' +
+        (J.hooks.closeExtra ? J.hooks.closeExtra(t) : '') +
         '<label class="j-f"><span>Was hast du gelernt? <i>optional</i></span><textarea name="lesson" rows="2" maxlength="500"></textarea></label>' +
         '<div class="j-btns"><button type="button" class="j-btn" data-act="close-x">Abbrechen</button><button type="button" class="j-btn pri" data-act="close-ok" data-id="' + t.id + '">Schließen</button></div></div>'
     } else if (editing === t.id) {
@@ -409,7 +425,7 @@
   }
 
   /* ----- Auswertung ----- */
-  function closedTrades() { return trades().filter(function (t) { return t.status === 'closed' && isFinite(t.r) }).sort(function (a, b) { return a.closedAt - b.closedAt }) }
+  function closedTrades() { return trades().filter(function (t) { return t.status === 'closed' && t.r != null && isFinite(t.r) && !t.src }).sort(function (a, b) { return a.closedAt - b.closedAt }) }
   function group(list, keyFn) {
     var g = {}
     list.forEach(function (t) { var k = keyFn(t); (g[k] = g[k] || []).push(t) })
@@ -420,6 +436,7 @@
   }
   function viewStats() {
     var c = closedTrades()
+    if (!c.length && J.hooks.statsExtra) { var ex = J.hooks.statsExtra(c); if (ex) return ex }
     if (!c.length) return '<section class="j-card"><div class="j-body"><div class="j-empty">Noch keine geschlossenen Trades.<br>Sobald du Trades schließt, siehst du hier, bei welcher Marktlage, Richtung und welchem Setup du gut oder schlecht abschneidest.</div></div></section>'
     var sum = c.reduce(function (s, t) { return s + t.r }, 0), pnl = c.reduce(function (s, t) { return s + (t.pnl || 0) }, 0)
     var wins = c.filter(function (t) { return t.r > 0 }), losses = c.filter(function (t) { return t.r <= 0 })
@@ -455,6 +472,7 @@
     var ins = '<section class="j-card"><div class="j-card-h"><div class="j-title">Muster</div></div><div class="j-body">' +
       (insights.length ? insights.map(function (x) { return '<div class="j-insight">' + x + '</div>' }).join('') : '<div class="j-muted">Für belastbare Muster braucht es mindestens 3 Trades je Gruppe — mach weiter, die Auswertung füllt sich.</div>') +
       '<div class="j-note">Rückblick auf deine eigenen Daten, keine Vorhersage und keine Empfehlung. Wenige Trades können zufällig gut oder schlecht aussehen.</div></div></section>'
+    if (J.hooks.statsExtra) h += J.hooks.statsExtra(c)
     return h.replace('</section>', '</section>' + ins)
   }
   function drawEquity() {
@@ -497,6 +515,7 @@
       (po ? '<div class="j-muted">Push ist auf diesem Gerät aktiv. Den Wochen-Rückblick (sonntags 19 Uhr) schaltest du in LIQRADAR unter Setup → Mitteilungen; mit eingerichtetem Abgleich enthält er auch deine Trade-Bilanz.</div>'
         : '<div class="j-warn">Push ist auf diesem Gerät noch aus. Schalte ihn in <a href="../#/einstellungen">LIQRADAR → Setup → Mitteilungen</a> ein.</div>') +
       '</div></section>'
+    ;(J.hooks.moreSectionsList || []).forEach(function (f) { try { h += f() } catch (e) {} })
     h += '<section class="j-card"><div class="j-card-h"><div class="j-title">Konto-Standard</div></div><div class="j-body">' + field('Kontogröße für den Rechner', 'account', fmtIn(num(db.set.account)), 'in $') + '</div></section>'
     h += '<section class="j-card"><div class="j-card-h"><div class="j-title">Als eigene App</div></div><div class="j-body j-muted">Handy (Android/Chrome): Menü ⋮ → „Zum Startbildschirm hinzufügen“. iPhone/iPad (Safari): Teilen → „Zum Home-Bildschirm“. Das Journal bekommt ein eigenes Symbol und teilt sich Daten und Push mit LIQRADAR.</div></section>'
     h += '<div class="j-foot">Keine Anlageberatung. Rechner und Zonen sind Schätzungen; Liquidationspreise hängen von Börse, Margin-Modus und Gebühren ab.</div>'
@@ -543,6 +562,7 @@
       t.pnl = (ex - t.entry) * t.qty * (t.side === 'long' ? 1 : -1)
       t.r = t.risk ? t.pnl / t.risk : 0
       if (lesson) t.notes = (t.notes ? t.notes + '\n' : '') + 'Gelernt: ' + lesson
+      if (J.hooks.onClose) J.hooks.onClose(t, root)
       closing = null; touch(t); save(); clearTradeAlarms(t).then(function () { touch(t); save() })
       flash = '✓ Trade geschlossen: ' + fmtUsd(t.pnl) + ' (' + fmtR(t.r) + ')'; filter = 'closed'; render(); return
     }
@@ -581,9 +601,18 @@
   window.addEventListener('storage', function (e) { if (e.key === KEY) { db = loadDb(); if (view !== 'plan') render() } })
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {})
-  route()
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist() } catch (e) {}
+  J.start = function () { route() }
+  window.addEventListener('load', function () { J.start() })
   refreshOpenPrices()
   if (db.sync.code) doSync()
   setInterval(function () { if (document.visibilityState === 'visible' && view === 'trades' && !closing && !editing) refreshOpenPrices() }, 60e3)
   window.__lrJournal = { db: function () { return db }, calc: calc, num: num }
+  Object.assign(J, {
+    db: function () { return db }, save: save, render: render, trades: trades, byId: byId, uid: uid, touch: touch,
+    fmtP: fmtP, fmtIn: fmtIn, fmtUsd: fmtUsd, fmtPct: fmtPct, fmtR: fmtR, fmtQty: fmtQty, fmtDate: fmtDate, esc: esc, num: num,
+    kpi: kpi, seg: seg, field: field, post: post, getSub: getSub, pushOn: pushOn, prices: prices, getPrice: getPrice, fetchJson: fetchJson,
+    setFlash: function (m) { flash = m }, view: function () { return view }, API: API, COINS: COINS, LV: LV, calc: calc,
+  })
+  if (J.ready) J.ready.forEach(function (f) { try { f() } catch (e) {} })
 })()

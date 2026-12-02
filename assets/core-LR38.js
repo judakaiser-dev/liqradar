@@ -1,7 +1,7 @@
 /* LIQRADAR v26 — Grundeinstellungen (wird vor der App geladen) */
 (function () {
   'use strict'
-  var VERSION = '37'
+  var VERSION = '38'
   var KEY = 'liqradar-prefs'
   var DEF = {
     startMode: 'live', // live | sim | last
@@ -61,4 +61,6 @@
     last[id] = now
     return true
   }
+  // Phase 0: Browser bitten, den Speicher nicht automatisch zu leeren
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist() } catch (e) {}
 })()
