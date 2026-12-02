@@ -1055,7 +1055,7 @@
     EXCHANGES.forEach(function (e) { var d = state.mapData[e.key]; if (d && d.err) errs.push(e.label) })
     ui.sub2.innerHTML = 'Offene Liquidationsniveaus im Bereich ±' + Math.round(mtf.range * 100) + ' % · ' + state.coin + ' · Positionen der letzten ' + mtf.long +
       (errs.length ? ' · <span class="lrh-err">nicht verfügbar: ' + errs.join(', ') + '</span>' : '')
-    ui.upd.textContent = state.loading ? 'LÄDT …' : state.updated ? 'STAND ' + pad2(state.updated.getHours()) + ':' + pad2(state.updated.getMinutes()) + ':' + pad2(state.updated.getSeconds()) : ''
+    ui.upd.textContent = state.loading ? 'LÄDT …' : state.updated ? 'STAND ' + pad2(state.updated.getHours()) + ':' + pad2(state.updated.getMinutes()) + (window.innerWidth > 520 ? ':' + pad2(state.updated.getSeconds()) : '') : ''
     drawHeat(ui)
     renderMoves(ui)
     renderAlarm()
