@@ -61,6 +61,7 @@
     hoverHeat: null,
     hoverMap: null,
     contrast: 'mid',
+    mapView: 'side',
   }
   try {
     var saved = JSON.parse(localStorage.getItem('liqradar-heatmap') || '{}')
@@ -69,10 +70,11 @@
     if (TFS.some(function (t) { return t.key === saved.tf })) state.tf = saved.tf
     if (MAP_TFS.some(function (t) { return t.key === saved.mapTf })) state.mapTf = saved.mapTf
     if (CONTRAST[saved.contrast]) state.contrast = saved.contrast
+    if (saved.mapView === 'ex' || saved.mapView === 'side') state.mapView = saved.mapView
   } catch (e) {}
 
   function save() {
-    try { localStorage.setItem('liqradar-heatmap', JSON.stringify({ coin: state.coin, ex: state.ex, tf: state.tf, mapTf: state.mapTf, contrast: state.contrast })) } catch (e) {}
+    try { localStorage.setItem('liqradar-heatmap', JSON.stringify({ coin: state.coin, ex: state.ex, tf: state.tf, mapTf: state.mapTf, contrast: state.contrast, mapView: state.mapView })) } catch (e) {}
   }
   function tfObj() { return TFS.filter(function (t) { return t.key === state.tf })[0] }
   function mapTfObj() { return tfByKey(MAP_TFS.filter(function (t) { return t.key === state.mapTf })[0].tf) }
@@ -579,13 +581,13 @@
     for (var j = pBin; j < bins; j++) { acc += totS[j]; cumS[j] = acc }
     var longTotal = 0, shortTotal = 0
     for (var q = 0; q < bins; q++) { longTotal += totL[q]; shortTotal += totS[q] }
-    mapModel = { tf: tf, P: P, lo: lo, hi: hi, bins: bins, per: per, tot: tot, cumL: cumL, cumS: cumS, pBin: pBin, longTotal: longTotal, shortTotal: shortTotal }
+    mapModel = { tf: tf, P: P, lo: lo, hi: hi, bins: bins, per: per, tot: tot, cumL: cumL, cumS: cumS, pBin: pBin, longTotal: longTotal, shortTotal: shortTotal, totL: totL, totS: totS }
   }
 
   function drawMap(ui) {
     var cv = ui.mapCanvas, wrap = ui.mapWrap
     var w = Math.max(280, wrap.clientWidth)
-    var h = w >= 700 ? Math.round(Math.max(320, Math.min(560, window.innerHeight * 0.55))) : Math.round(Math.max(300, Math.min(440, w * 0.75)))
+    var h = w >= 700 ? Math.round(Math.max(320, Math.min(520, window.innerHeight * 0.5))) : Math.round(Math.max(300, Math.min(420, w * 0.85)))
     var ctx = setupCanvas(cv, w, h)
     var muted = cssVar('--text-muted', '#8a93a6'), hair = cssVar('--hairline', '#1c2333')
     var M = mapModel
@@ -594,85 +596,127 @@
       ctx.fillText(state.mapLoading ? 'Lade Kursdaten …' : 'Keine Daten.', w / 2, h / 2)
       return
     }
-    var axL = w < 520 ? 46 : 58, axR = w < 520 ? 46 : 58, top = 24, bottom = 22
+    var small = w < 520
+    // auf schmalen Bildschirmen je 2 Preisstufen zusammenfassen → breitere Balken
+    var f = small ? 2 : 1, nb = Math.ceil(M.bins / f)
+    function agg(arr) { var o = new Float64Array(nb); for (var i = 0; i < M.bins; i++) o[Math.floor(i / f)] += arr[i]; return o }
+    var per = {}
+    EXCHANGES.forEach(function (e) { if (M.per[e.key]) per[e.key] = agg(M.per[e.key]) })
+    var tot = agg(M.tot), dL = new Float64Array(nb), dS = new Float64Array(nb)
+    for (var k0 = 0; k0 < nb; k0++) { if ((k0 + 0.5) / nb * (M.hi - M.lo) + M.lo < M.P) dL[k0] = tot[k0]; else dS[k0] = tot[k0] }
+    var maxBar = 0
+    for (var i = 0; i < nb; i++) if (tot[i] > maxBar) maxBar = tot[i]
+    maxBar = maxBar || 1
+    var axL = small ? 30 : 40, axR = 8, top = 30, bottom = small ? 34 : 36
     var cw = w - axL - axR, ch = h - top - bottom, x0 = axL, y0 = top
-    var maxBar = 0, maxCum = 0
-    for (var i = 0; i < M.bins; i++) { if (M.tot[i] > maxBar) maxBar = M.tot[i]; maxCum = Math.max(maxCum, M.cumL[i], M.cumS[i]) }
-    maxBar = maxBar || 1; maxCum = maxCum || 1
-    var bwid = cw / M.bins
+    var bwid = cw / nb
     function xOfBin(b) { return x0 + b * bwid }
     function xOfP(p) { return x0 + (p - M.lo) / (M.hi - M.lo) * cw }
-
-    // Hintergrund-Flächen
+    function priceOfBin(b) { return M.lo + (b + 0.5) / nb * (M.hi - M.lo) }
     var px = xOfP(M.P)
-    ctx.fillStyle = 'rgba(56,189,248,0.06)'; ctx.fillRect(x0, y0, px - x0, ch)
-    ctx.fillStyle = 'rgba(239,68,68,0.06)'; ctx.fillRect(px, y0, x0 + cw - px, ch)
 
-    // Achsen-Gitter
-    ctx.font = '10px "JetBrains Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle'
-    for (var g = 0; g <= 4; g++) {
-      var yy = y0 + ch - g / 4 * ch
-      ctx.strokeStyle = hair; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x0 + cw, yy); ctx.stroke(); ctx.globalAlpha = 1
-      ctx.fillStyle = muted
-      ctx.textAlign = 'right'; ctx.fillText(String(g * 25), x0 - 4, yy)
-      ctx.textAlign = 'left'; ctx.fillText(String(g * 25), x0 + cw + 4, yy)
+    // Seiten-Hintergrund + Überschriften
+    ctx.fillStyle = 'rgba(248,113,113,0.05)'; ctx.fillRect(x0, y0, px - x0, ch)
+    ctx.fillStyle = 'rgba(34,211,238,0.05)'; ctx.fillRect(px, y0, x0 + cw - px, ch)
+    ctx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle'
+    ctx.fillStyle = C_LONG; ctx.textAlign = 'left'; ctx.fillText(small ? '◀ LONG' : '◀ LONG-NIVEAUS (unter Preis)', x0 + 4, 10)
+    ctx.fillStyle = C_SHORT; ctx.textAlign = 'right'; ctx.fillText(small ? 'SHORT ▶' : 'SHORT-NIVEAUS (über Preis) ▶', x0 + cw - 4, 10)
+
+    // Gitter (Index 0–100)
+    ctx.font = '10px "JetBrains Mono", ui-monospace, monospace'
+    for (var g = 0; g <= 2; g++) {
+      var yy = y0 + ch - g / 2 * ch
+      ctx.strokeStyle = hair; ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x0 + cw, yy); ctx.stroke(); ctx.globalAlpha = 1
+      ctx.fillStyle = muted; ctx.textAlign = 'right'; ctx.fillText(String(g * 50), x0 - 5, yy)
     }
 
-    // gestapelte Balken je Börse
-    for (var b = 0; b < M.bins; b++) {
-      var yb = y0 + ch
-      EXCHANGES.forEach(function (e) {
-        var arr = M.per[e.key]
-        if (!arr || arr[b] <= 0) return
-        var hh = arr[b] / maxBar * ch
-        ctx.fillStyle = e.color
-        ctx.fillRect(xOfBin(b) + bwid * 0.12, yb - hh, Math.max(1, bwid * 0.76), hh)
-        yb -= hh
-      })
-    }
+    // stärkste Bereiche je Seite
+    var tops = []
+    ;['L', 'S'].forEach(function (side) {
+      var idx = []
+      for (var b = 0; b < nb; b++) { var v = side === 'L' ? dL[b] : dS[b]; if (v > 0) idx.push(b) }
+      idx.sort(function (a, b2) { return (side === 'L' ? dL[b2] - dL[a] : dS[b2] - dS[a]) })
+      var picked = []
+      idx.forEach(function (b) { if (picked.length < 2 && picked.every(function (q) { return Math.abs(q - b) > nb * 0.08 })) picked.push(b) })
+      picked.forEach(function (b) { tops.push({ b: b, side: side }) })
+    })
+    function isTop(b) { return tops.some(function (t) { return t.b === b }) }
 
-    // kumulierte Linien
-    function line(arr, from, to, color) {
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath()
-      var first = true
-      for (var i = from; i <= to; i++) {
-        var x = xOfBin(i) + bwid / 2, y = y0 + ch - arr[i] / maxCum * ch
-        if (first) { ctx.moveTo(x, y); first = false } else ctx.lineTo(x, y)
+    // Balken
+    var gap = Math.min(2, bwid * 0.18)
+    for (var b = 0; b < nb; b++) {
+      if (tot[b] <= 0) continue
+      var x = xOfBin(b) + gap / 2, bw = Math.max(1, bwid - gap), yb = y0 + ch
+      if (state.mapView === 'ex') {
+        EXCHANGES.forEach(function (e) {
+          var arr = per[e.key]
+          if (!arr || arr[b] <= 0) return
+          var hh = arr[b] / maxBar * ch
+          ctx.fillStyle = e.color; ctx.fillRect(x, yb - hh, bw, hh); yb -= hh
+        })
+      } else {
+        var hh2 = tot[b] / maxBar * ch
+        ctx.globalAlpha = isTop(b) ? 1 : 0.6
+        ctx.fillStyle = dL[b] > 0 ? C_LONG : C_SHORT; ctx.fillRect(x, yb - hh2, bw, hh2)
+        ctx.globalAlpha = 1
       }
-      ctx.stroke()
     }
-    line(M.cumL, 0, M.pBin, '#f87171')
-    line(M.cumS, M.pBin, M.bins - 1, '#22d3ee')
 
     // aktueller Preis
     ctx.setLineDash([4, 3]); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.2
-    ctx.beginPath(); ctx.moveTo(px, y0); ctx.lineTo(px, y0 + ch); ctx.stroke(); ctx.setLineDash([])
-    ctx.font = 'bold 10.5px "JetBrains Mono", ui-monospace, monospace'; ctx.fillStyle = '#facc15'; ctx.textAlign = 'center'
-    ctx.fillText('Preis ' + fmtPrice(M.P, M.P), Math.max(x0 + 50, Math.min(x0 + cw - 50, px)), 12)
+    ctx.beginPath(); ctx.moveTo(px, y0 - 4); ctx.lineTo(px, y0 + ch); ctx.stroke(); ctx.setLineDash([])
+    var plbl = fmtPrice(M.P, M.P)
+    ctx.font = 'bold 10.5px "JetBrains Mono", ui-monospace, monospace'
+    var plw = ctx.measureText(plbl).width + 10, plx = Math.max(x0, Math.min(x0 + cw - plw, px - plw / 2))
+    ctx.fillStyle = '#facc15'; roundRect(ctx, plx, y0 - 2, plw, 16, 3); ctx.fill()
+    ctx.fillStyle = '#111'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(plbl, plx + 5, y0 + 6)
 
-    // Preisachse
-    ctx.font = '10px "JetBrains Mono", ui-monospace, monospace'; ctx.fillStyle = muted; ctx.textBaseline = 'alphabetic'
-    var n = w < 520 ? 3 : 6
-    for (var t = 0; t <= n; t++) {
-      var p = M.lo + t / n * (M.hi - M.lo)
-      ctx.textAlign = t === 0 ? 'left' : t === n ? 'right' : 'center'
-      ctx.fillText(fmtPrice(p, M.P), xOfP(p), h - 6)
-    }
+    // Beschriftung der stärksten Bereiche
+    ctx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace'
+    tops.forEach(function (t) {
+      var v = t.side === 'L' ? dL[t.b] : dS[t.b]
+      var yTop = y0 + ch - tot[t.b] / maxBar * ch
+      var pr = priceOfBin(t.b), pc = (pr / M.P - 1) * 100
+      var txt = (pc >= 0 ? '+' : '−') + Math.abs(pc).toFixed(1).replace('.', ',') + ' %'
+      var tw = ctx.measureText(txt).width + 8
+      var lx = Math.max(x0, Math.min(x0 + cw - tw, xOfBin(t.b) + bwid / 2 - tw / 2)), ly = Math.max(y0 + 22, yTop - 12)
+      ctx.fillStyle = 'rgba(6,9,18,0.9)'; roundRect(ctx, lx, ly - 8, tw, 16, 3); ctx.fill()
+      ctx.strokeStyle = t.side === 'L' ? C_LONG : C_SHORT; ctx.lineWidth = 1; roundRect(ctx, lx, ly - 8, tw, 16, 3); ctx.stroke()
+      ctx.fillStyle = t.side === 'L' ? C_LONG : C_SHORT; ctx.textAlign = 'left'; ctx.fillText(txt, lx + 4, ly)
+    })
+
+    // Achse unten: Abstand in % und Preis
+    var steps = small ? [-1, -0.5, 0.5, 1] : [-1, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1]
+    ctx.textBaseline = 'alphabetic'
+    steps.forEach(function (s0) {
+      var p = M.P * (1 + s0 * M.tf.range), xx = xOfP(p)
+      ctx.textAlign = s0 === -1 ? 'left' : s0 === 1 ? 'right' : 'center'
+      var xt = s0 === -1 ? x0 : s0 === 1 ? x0 + cw : xx
+      ctx.strokeStyle = hair; ctx.beginPath(); ctx.moveTo(xx, y0 + ch); ctx.lineTo(xx, y0 + ch + 4); ctx.stroke()
+      ctx.font = 'bold 10px "JetBrains Mono", ui-monospace, monospace'; ctx.fillStyle = s0 < 0 ? C_LONG : C_SHORT
+      ctx.fillText((s0 > 0 ? '+' : '−') + Math.round(Math.abs(s0) * M.tf.range * 100) + ' %', xt, y0 + ch + 15)
+      ctx.font = '9.5px "JetBrains Mono", ui-monospace, monospace'; ctx.fillStyle = muted
+      ctx.fillText(fmtPrice(p, M.P), xt, y0 + ch + 28)
+    })
 
     // Tooltip
     var hv = state.hoverMap
     if (hv && hv.x >= x0 && hv.x <= x0 + cw && hv.y >= y0 - 10 && hv.y <= y0 + ch) {
-      var bi = Math.max(0, Math.min(M.bins - 1, Math.floor((hv.x - x0) / bwid)))
-      var bp = M.lo + (bi + 0.5) / M.bins * (M.hi - M.lo)
+      var bi = Math.max(0, Math.min(nb - 1, Math.floor((hv.x - x0) / bwid)))
+      var bp = priceOfBin(bi), raw = Math.min(M.bins - 1, bi * f + Math.floor(f / 2))
       ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(xOfBin(bi), y0, bwid, ch)
       var lines = ['≈ ' + fmtPrice(bp, M.P) + ' (' + (bp >= M.P ? '+' : '') + nf1.format((bp / M.P - 1) * 100) + ' %)']
       var colors = [null]
-      EXCHANGES.forEach(function (e) {
-        if (!M.per[e.key]) return
-        lines.push(e.label + ': ' + Math.round(M.per[e.key][bi] / maxBar * 100)); colors.push(e.color)
-      })
-      if (bi <= M.pBin) { lines.push('Long-Niveaus kumuliert: ' + Math.round(M.cumL[bi] / maxCum * 100)); colors.push('#f87171') }
-      else { lines.push('Short-Niveaus kumuliert: ' + Math.round(M.cumS[bi] / maxCum * 100)); colors.push('#22d3ee') }
+      if (state.mapView === 'ex') {
+        EXCHANGES.forEach(function (e) { if (per[e.key]) { lines.push(e.label + ': ' + Math.round(per[e.key][bi] / maxBar * 100)); colors.push(e.color) } })
+      } else {
+        lines.push('Index hier: ' + Math.round(tot[bi] / maxBar * 100)); colors.push(bp < M.P ? C_LONG : C_SHORT)
+      }
+      var maxCum = 0
+      for (var q = 0; q < M.bins; q++) maxCum = Math.max(maxCum, M.cumL[q], M.cumS[q])
+      if (bp < M.P) lines.push('Long-Niveaus bis hierher: ' + Math.round(M.cumL[raw] / (maxCum || 1) * 100))
+      else lines.push('Short-Niveaus bis hierher: ' + Math.round(M.cumS[raw] / (maxCum || 1) * 100))
+      colors.push(null)
       tooltip(ctx, lines, hv.x, Math.max(y0 + 10, hv.y), x0, y0, cw, ch, colors)
     }
   }
@@ -733,7 +777,7 @@
     '.lrh-legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 14px 0;font-size:12px;color:var(--text-muted)}' +
     '.lrh-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}' +
     '.lrh-legend b{color:var(--text);font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:600}' +
-    '.lrh-ratio{padding:6px 14px 0;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;color:#facc15}' +
+    '.lrh-ratio{padding:10px 14px 0;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px}.lrh-bal{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--hairline)}.lrh-bal .l{background:#f87171}.lrh-bal .s{background:#22d3ee}.lrh-bal-t{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-weight:700}.lrh-bal-t .m{color:var(--text-muted);font-weight:500;text-align:center}' +
     '.lrh-scale{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;justify-content:flex-end;padding:8px 14px 0;font-size:11px;color:var(--text-muted)}' +
     '.lrh-scale span.g{width:90px;height:6px;border-radius:3px;background:linear-gradient(90deg,#16104e,#6a00a8,#cb4679,#f89540,#f5f83c)}.lrh-scale i{display:inline-block;width:14px;height:0;border-top:2px dashed;vertical-align:middle;margin:0 4px 0 10px}' +
     '.lrh-moves{padding:4px 14px 14px}' +
@@ -746,7 +790,7 @@
     '.lrh-bar{margin-top:8px;height:4px;border-radius:2px;background:var(--hairline);overflow:hidden}' +
     '.lrh-bar span{display:block;height:100%;border-radius:2px;margin-left:auto}.lrh-bar span.dn{background:#f87171}.lrh-bar span.up{background:#22d3ee}' +
     '.lrh-note{padding:10px 14px 14px;font-size:11.5px;line-height:1.5;color:var(--text-muted)}' +
-    '.lrh-err{color:#f87171}'
+    '.lrh-err{color:#f87171}.lrh-more summary{cursor:pointer;color:var(--text);font-size:12px;list-style:none}.lrh-more summary::-webkit-details-marker{display:none}.lrh-more[open] summary{margin-bottom:6px}'
 
   function el(tag, cls, html) {
     var e = document.createElement(tag)
@@ -822,7 +866,8 @@
     c2.appendChild(ratio)
     var mw = el('div', 'lrh-cv'), mc = el('canvas')
     mw.appendChild(mc); c2.appendChild(mw)
-    c2.appendChild(el('div', 'lrh-note',
+    c2.appendChild(el('details', 'lrh-note lrh-more',
+      '<summary>ⓘ Wie entsteht diese Karte?</summary>' +
       'Schätzmodell aus öffentlichen Kerzen und Handelsvolumen von Binance, Bybit und Hyperliquid mit angenommener Hebel-Verteilung (Hyperliquid nur bis zu dessen Höchsthebeln). ' +
       'Echte Positionen veröffentlichen die Börsen nicht; das Modell ist nicht gegen echte Liquidationen geprüft und spiegelt teils den Kursverlauf der letzten Tage. Werte sind relative Größenordnungen (Index/Anteile), keine Dollarbeträge. Information, keine Empfehlung. ' +
       'Antippen bzw. Ziehen über die Karten zeigt Details.'))
@@ -886,6 +931,9 @@
     ui.ctr2.appendChild(seg(MAP_TFS, state.mapTf, function (k) {
       state.mapTf = k; save(); renderControls(); loadMap(true)
     }))
+    ui.ctr2.appendChild(seg([{ key: 'side', label: 'Long/Short' }, { key: 'ex', label: 'Nach Börse' }], state.mapView, function (k) {
+      state.mapView = k; save(); renderControls(); redraw()
+    }))
   }
 
   function redraw() {
@@ -904,19 +952,26 @@
     // Legende Karte 2
     var M = mapModel
     if (M) {
-      var tl = M.longTotal + M.shortTotal || 1
-      var lg = '<span><i style="background:#f87171"></i>Long-Niveaus <b>' + Math.round(M.longTotal / tl * 100) + ' %</b></span>' +
-        '<span><i style="background:#22d3ee"></i>Short-Niveaus <b>' + Math.round(M.shortTotal / tl * 100) + ' %</b></span>'
-      var allEx = 0
-      EXCHANGES.forEach(function (e) { if (M.per[e.key]) for (var i = 0; i < M.bins; i++) allEx += M.per[e.key][i] })
-      EXCHANGES.forEach(function (e) {
-        if (!M.per[e.key]) return
-        var s = 0; for (var i = 0; i < M.bins; i++) s += M.per[e.key][i]
-        lg += '<span><i style="background:' + e.color + '"></i>' + e.label + ' <b>' + Math.round(s / (allEx || 1) * 100) + ' %</b></span>'
-      })
+      var bL = 0, bS = 0
+      for (var q0 = 0; q0 < M.bins; q0++) { if (M.lo + (q0 + 0.5) / M.bins * (M.hi - M.lo) < M.P) bL += M.tot[q0]; else bS += M.tot[q0] }
+      var tl = bL + bS || 1, lp = Math.round(bL / tl * 100), sp = 100 - lp
+      var lg = ''
+      if (state.mapView === 'ex') {
+        var allEx = 0
+        EXCHANGES.forEach(function (e) { if (M.per[e.key]) for (var i = 0; i < M.bins; i++) allEx += M.per[e.key][i] })
+        EXCHANGES.forEach(function (e) {
+          if (!M.per[e.key]) return
+          var s = 0; for (var i = 0; i < M.bins; i++) s += M.per[e.key][i]
+          lg += '<span><i style="background:' + e.color + '"></i>' + e.label + ' <b>' + Math.round(s / (allEx || 1) * 100) + ' %</b></span>'
+        })
+      }
       ui.legend.innerHTML = lg
-      var r = M.longTotal && M.shortTotal ? (M.shortTotal >= M.longTotal ? M.shortTotal / M.longTotal : M.longTotal / M.shortTotal) : 0
-      ui.ratio.textContent = r ? 'Modell: ≈ ' + nf1.format(r) + '× mehr geschätzte ' + (M.shortTotal >= M.longTotal ? 'Short' : 'Long') + '-Niveaus im Bereich ±' + Math.round(M.tf.range * 100) + ' % (Anteile, keine Dollarbeträge)' : ''
+      ui.legend.style.display = lg ? '' : 'none'
+      var r = bL && bS ? (bS >= bL ? bS / bL : bL / bS) : 0
+      var verdict = !r ? '' : r < 1.15 ? 'ungefähr ausgeglichen' : '≈ ' + nf1.format(r) + '× mehr ' + (bS >= bL ? 'Short' : 'Long') + '-Niveaus'
+      ui.ratio.innerHTML =
+        '<div class="lrh-bal"><span class="l" style="width:' + lp + '%"></span><span class="s" style="width:' + sp + '%"></span></div>' +
+        '<div class="lrh-bal-t"><span style="color:#f87171">Long ' + lp + ' %</span><span class="m">' + verdict + '</span><span style="color:#22d3ee">Short ' + sp + ' %</span></div>'
     } else { ui.legend.innerHTML = ''; ui.ratio.textContent = '' }
     drawMap(ui)
   }
