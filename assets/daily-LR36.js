@@ -611,5 +611,28 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
   else start()
 
-  window.__lrDaily = { eventsFor: eventsFor, dayRange: dayRange, zoned: zoned, st: st }
+  // Momentaufnahme der Marktlage für das Trade-Journal (gleiche Bewertung wie „Heute“)
+  function snapshot(coin) {
+    return new Promise(function (resolve) {
+      st.coin = coin; st.data = null
+      load(true)
+      var t0 = Date.now()
+      ;(function wait() {
+        if (st.data && !st.loading && st.coin === coin) {
+          try {
+            var range = dayRange(0), wd = range.date.getDay(), o = st.data
+            var a = assess(o, eventsFor(range), wd === 0 || wd === 6)
+            var ev = eventsFor(range).filter(function (e) { return e.kind === 'macro' }).map(function (e) { return e.title })
+            resolve({
+              at: Date.now(), coin: coin, price: o.price, ch24: o.ch24, funding: o.funding, longShare: o.longShare,
+              top: a.top, level: a.top >= 0 ? LV[a.top].l : 'unbekannt',
+              axes: a.axes.map(function (x) { return { n: x.n, v: x.v } }), events: ev,
+            })
+          } catch (e) { resolve(null) }
+        } else if (Date.now() - t0 > 25000) resolve(null)
+        else setTimeout(wait, 250)
+      })()
+    })
+  }
+  window.__lrDaily = { eventsFor: eventsFor, dayRange: dayRange, zoned: zoned, st: st, snapshot: snapshot, LV: LV }
 })()

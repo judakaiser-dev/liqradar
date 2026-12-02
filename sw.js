@@ -3,7 +3,7 @@
    every path returns a real Response or the handler is not called at all.
    Alle Pfade sind relativ zum SW-Scope, damit die App auch in einem
    Unterverzeichnis (z. B. https://host/app/) zuverlässig funktioniert. */
-const CACHE = 'liqradar-v35'
+const CACHE = 'liqradar-v36'
 const ROOT = new URL('./', self.registration.scope).pathname
 
 const OFFLINE_HTML =
@@ -42,17 +42,19 @@ self.addEventListener('fetch', (event) => {
 
   // HTML / navigations: network first, then cache, then a guaranteed offline page.
   if (request.mode === 'navigate') {
+    // LIQRADAR und Journal getrennt zwischenspeichern
+    const KEY = url.pathname.startsWith(ROOT + 'journal/') ? ROOT + 'journal/' : ROOT
     event.respondWith(
       (async () => {
         try {
           const res = await fetch(request)
           if (res && res.ok) {
             const cache = await caches.open(CACHE)
-            cache.put(ROOT, res.clone()).catch(() => {})
+            cache.put(KEY, res.clone()).catch(() => {})
           }
           return res
         } catch {
-          const cached = (await caches.match(request)) || (await caches.match(ROOT))
+          const cached = (await caches.match(request)) || (await caches.match(KEY))
           if (cached) return cached
           return new Response(OFFLINE_HTML, {
             status: 200,

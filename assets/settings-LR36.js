@@ -73,6 +73,7 @@
       row('Schwelle Kursbewegung', 'in % über 60 Minuten', '<div class="lrs-seg">' + [2, 3, 5, 8].map(function (v) { return '<button type="button" data-pmove="' + v + '" class="' + (q.movePct === v ? 'on' : '') + '"' + (on ? '' : ' disabled') + '>' + v + '</button>' }).join('') + '</div>', on && q.move ? '' : ' lrs-dis') +
       row('Termin-Erinnerung', '30 Min. vor Fed-Zinsentscheid, US-Inflation und US-Arbeitsmarktbericht.', psw('events'), dis) +
       row('Morgen-Überblick', 'Um 08:00 Uhr: BTC/ETH und die Termine des Tages.', psw('morning'), dis) +
+      row('Wochen-Rückblick', 'Sonntags 19 Uhr: Wochenbilanz von BTC/ETH, Termine der nächsten Woche und — mit Journal-Abgleich — deine Trade-Bilanz.', '<button type="button" role="switch" aria-checked="' + (q.weekly !== false ? 'true' : 'false') + '" class="lrs-sw' + (q.weekly !== false ? ' on' : '') + '" data-psw="weekly"' + (on ? '' : ' disabled') + '></button>', dis) +
       '<div class="lrs-btns"><button type="button" class="lrs-btn" data-act="push-test"' + (on ? '' : ' disabled') + '>Test-Push vom Server</button></div>' +
       (msgs.push ? '<div class="lrs-msg' + (msgs.pushErr ? ' err' : '') + '">' + esc(msgs.push) + '</div>' : '') +
       '<div class="lrs-note">Die Ruhezeiten oben gelten auch hier (in vollen Stunden). Solange Push aktiv ist, kommen Wal-Alarme nur noch vom Server, damit nichts doppelt erscheint. Gespeichert werden nur die Push-Adresse dieses Geräts und diese Einstellungen.</div></div>'
@@ -172,6 +173,14 @@
       row('Aktualisierungs-Takt', 'Für Heatmap, Heute, Leiter und Kurse. „Akku sparen“ lädt 5× seltener.', seg('saver', [['0', 'Normal'], ['1', 'Akku sparen']], p.saver ? '1' : '0')) +
       '<div class="lrs-btns"><button type="button" class="lrs-btn pri" data-act="update">App aktualisieren</button></div>' +
       '<div class="lrs-note">Lädt die neueste Version vom Server, ohne deine Daten zu löschen — statt die App schließen und neu öffnen zu müssen.</div>')
+
+    // Trade-Journal (zweite App)
+    var jn = 0
+    try { jn = (JSON.parse(localStorage.getItem('liqradar-journal') || '{}').trades || []).filter(function (t) { return !t.del && t.status === 'open' }).length } catch (e) {}
+    html += section('lrs-journal', 'Trade-Journal',
+      '<div class="lrs-note" style="margin-top:0;line-height:1.6">Trades planen (Positionsgröße, Liquidationspreis, Zonen-Warnung), festhalten und auswerten — mit der Marktlage aus LIQRADAR. Offene Trades erscheinen als Linien in der Heatmap.' + (jn ? ' <b>' + jn + ' offene' + (jn > 1 ? '' : 'r') + ' Trade' + (jn > 1 ? 's' : '') + '.</b>' : '') + '</div>' +
+      '<div class="lrs-btns"><a class="lrs-btn" href="journal/" style="text-decoration:none;text-align:center">📒 Journal öffnen</a></div>' +
+      '<div class="lrs-note">Als eigene App: im Journal „Zum Startbildschirm“ bzw. „Zum Home-Bildschirm“ wählen.</div>')
 
     // 5) Datenschutz & Quellen
     html += section('lrs-priv', 'Datenschutz &amp; Quellen',

@@ -20,7 +20,7 @@
     var p = prefs(), n = p.notify, q = p.push
     return {
       coins: q.coins, whale: q.whale, whaleMin: n.whaleMin, move: q.move, movePct: q.movePct,
-      events: q.events, morning: q.morning, quiet: n.quiet, qFrom: hour(n.qFrom), qTo: hour(n.qTo),
+      events: q.events, morning: q.morning, weekly: q.weekly !== false, quiet: n.quiet, qFrom: hour(n.qFrom), qTo: hour(n.qTo),
     }
   }
   function post(path, body) {

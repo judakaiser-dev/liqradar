@@ -509,6 +509,23 @@
       ctx.fillStyle = 'rgba(6,9,18,0.9)'; roundRect(ctx, x0 + 4, ya - 8, w2, 16, 3); ctx.fill()
       ctx.fillStyle = '#facc15'; ctx.fillText(t2, x0 + 8, ya)
     })
+    // offene Trades aus dem Journal
+    var jt = []
+    try { jt = (JSON.parse(localStorage.getItem('liqradar-journal') || '{}').trades || []).filter(function (t) { return !t.del && t.status === 'open' && t.coin === state.coin }) } catch (e) {}
+    jt.forEach(function (t) {
+      var long = t.side === 'long'
+      ;[['E', t.entry, '#e5e7eb', []], ['SL', t.stop, '#f87171', [5, 3]], ['TP', t.target, '#34d399', [5, 3]]].forEach(function (L) {
+        if (!(L[1] > M.lo && L[1] < M.hi)) return
+        var yy = yOf(L[1])
+        ctx.strokeStyle = L[2]; ctx.lineWidth = 1.4; ctx.setLineDash(L[3])
+        ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x0 + cw, yy); ctx.stroke(); ctx.setLineDash([])
+        var tx = L[0] + (L[0] === 'E' ? ' ' + (long ? 'Long' : 'Short') : '') + ' ' + fmtPrice(L[1], M.last), tw3 = ctx.measureText(tx).width + 8
+        var lx3 = x0 + cw * 0.3
+        ctx.fillStyle = 'rgba(6,9,18,0.92)'; roundRect(ctx, lx3, yy - 8, tw3, 16, 3); ctx.fill()
+        ctx.strokeStyle = L[2]; ctx.lineWidth = 1; roundRect(ctx, lx3, yy - 8, tw3, 16, 3); ctx.stroke()
+        ctx.fillStyle = L[2]; ctx.textAlign = 'left'; ctx.fillText(tx, lx3 + 4, yy)
+      })
+    })
     if (state.pick && state.pick.coin === state.coin && state.pick.price > M.lo && state.pick.price < M.hi) {
       var yp = yOf(state.pick.price)
       ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.2
@@ -754,14 +771,15 @@
     if (!ui || !ui.alarm) return
     var PU = window.__lrPush, M = heatModel, box = ui.alarm
     var pushOn = !!(window.__lrPrefs && window.__lrPrefs.get().push && window.__lrPrefs.get().push.on)
-    var h = '<div class="lrh-al-head">⏰ Zonen-Wecker</div>'
+    var h = '<div class="lrh-al-head"><span>⏰ Zonen-Wecker</span><a href="journal/" class="lrh-al-j">📒 Journal</a></div>'
     if (!pushOn) {
       h += '<div class="lrh-al-hint">Wecker klingeln per Push, auch bei geschlossener App. Schalte dafür zuerst <a href="#/einstellungen">Push vom Server</a> unter Setup → Mitteilungen ein.</div>'
+      if (state.pick && state.pick.coin === state.coin) h += '<div class="lrh-al-row" style="margin-top:8px"><a class="lrh-al-plan" href="journal/#/plan?coin=' + state.coin + '&level=' + state.pick.price + '">📒 Trade bei ' + fmtPrice(state.pick.price, state.pick.price) + ' planen</a></div>'
     } else if (state.pick && state.pick.coin === state.coin && M) {
       var pc = (state.pick.price / M.last - 1) * 100
       h += '<div class="lrh-al-pick">Wecker für <b>' + state.coin + ' ' + fmtPrice(state.pick.price, M.last) + '</b> <span class="' + (pc >= 0 ? 'up' : 'dn') + '">(' + (pc >= 0 ? '+' : '−') + nf1.format(Math.abs(pc)) + ' %)</span>' + (state.pick.label ? ' · ' + state.pick.label : '') + '</div>' +
         '<div class="lrh-al-row"><div class="lrh-seg">' + NEARS.map(function (n) { return '<button type="button" data-near="' + n.key + '" class="' + (state.near === n.key ? 'on' : '') + '">' + n.label + '</button>' }).join('') + '</div>' +
-        '<button type="button" class="lrh-al-set" data-al="set">Wecker setzen</button><button type="button" class="lrh-al-x" data-al="cancel" aria-label="Auswahl verwerfen">✕</button></div>'
+        '<button type="button" class="lrh-al-set" data-al="set">Wecker setzen</button><a class="lrh-al-plan" href="journal/#/plan?coin=' + state.coin + '&level=' + state.pick.price + '">📒 Trade planen</a><button type="button" class="lrh-al-x" data-al="cancel" aria-label="Auswahl verwerfen">✕</button></div>'
     } else {
       h += '<div class="lrh-al-hint">Tippe auf eine markierte Zone oder irgendwo in die Heatmap, um dort einen Wecker zu setzen. Er klingelt einmal und ist dann erledigt.</div>'
     }
@@ -865,7 +883,7 @@
     '.lrh-bar{margin-top:8px;height:4px;border-radius:2px;background:var(--hairline);overflow:hidden}' +
     '.lrh-bar span{display:block;height:100%;border-radius:2px;margin-left:auto}.lrh-bar span.dn{background:#f87171}.lrh-bar span.up{background:#22d3ee}' +
     '.lrh-note{padding:10px 14px 14px;font-size:11.5px;line-height:1.5;color:var(--text-muted)}' +
-    '.lrh-err{color:#f87171}.lrh-alarm{margin:8px 14px 0;padding:10px 12px;border:1px solid var(--hairline);border-radius:8px;background:var(--panel-2);font-size:12.5px;color:var(--text-muted)}.lrh-al-head{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#facc15;margin-bottom:6px}.lrh-al-hint{line-height:1.5}.lrh-al-hint a{color:var(--live)}.lrh-al-pick{color:var(--text);margin-bottom:8px}.lrh-al-pick .up{color:#22d3ee}.lrh-al-pick .dn{color:#f87171}.lrh-al-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.lrh-al-set{font:600 12px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:6px;border:0;background:#facc15;color:#111;cursor:pointer}.lrh-al-set:disabled{opacity:.6}.lrh-al-x{padding:7px 10px;border-radius:6px;border:1px solid var(--hairline);background:transparent;color:var(--text-muted);cursor:pointer}.lrh-al-msg{margin-top:8px;color:#4ade80;line-height:1.45}.lrh-al-msg.err{color:#f87171}.lrh-al-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.lrh-al-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 4px 4px 8px;border-radius:5px;border:1px solid #facc1555;color:#facc15;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px}.lrh-al-chip button{border:0;background:transparent;color:var(--text-muted);cursor:pointer;padding:2px 4px;font-size:11px}.lrh-more summary{cursor:pointer;color:var(--text);font-size:12px;list-style:none}.lrh-more summary::-webkit-details-marker{display:none}.lrh-more[open] summary{margin-bottom:6px}'
+    '.lrh-err{color:#f87171}.lrh-alarm{margin:8px 14px 0;padding:10px 12px;border:1px solid var(--hairline);border-radius:8px;background:var(--panel-2);font-size:12.5px;color:var(--text-muted)}.lrh-al-head{display:flex;justify-content:space-between;align-items:center;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#facc15;margin-bottom:6px}.lrh-al-j{color:var(--live);text-decoration:none;letter-spacing:.04em;text-transform:none}.lrh-al-plan{font:600 12px Inter,system-ui,sans-serif;padding:8px 12px;border-radius:6px;border:1px solid #facc1588;color:#facc15;text-decoration:none}.lrh-al-hint{line-height:1.5}.lrh-al-hint a{color:var(--live)}.lrh-al-pick{color:var(--text);margin-bottom:8px}.lrh-al-pick .up{color:#22d3ee}.lrh-al-pick .dn{color:#f87171}.lrh-al-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.lrh-al-set{font:600 12px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:6px;border:0;background:#facc15;color:#111;cursor:pointer}.lrh-al-set:disabled{opacity:.6}.lrh-al-x{padding:7px 10px;border-radius:6px;border:1px solid var(--hairline);background:transparent;color:var(--text-muted);cursor:pointer}.lrh-al-msg{margin-top:8px;color:#4ade80;line-height:1.45}.lrh-al-msg.err{color:#f87171}.lrh-al-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.lrh-al-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 4px 4px 8px;border-radius:5px;border:1px solid #facc1555;color:#facc15;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11px}.lrh-al-chip button{border:0;background:transparent;color:var(--text-muted);cursor:pointer;padding:2px 4px;font-size:11px}.lrh-more summary{cursor:pointer;color:var(--text);font-size:12px;list-style:none}.lrh-more summary::-webkit-details-marker{display:none}.lrh-more[open] summary{margin-bottom:6px}'
 
   function el(tag, cls, html) {
     var e = document.createElement(tag)

@@ -1,0 +1,16 @@
+{
+  "name": "LIQRADAR Journal — Trades planen und auswerten",
+  "short_name": "LQ Journal",
+  "description": "Trade-Plan, Risiko-Rechner und Journal — verbunden mit LIQRADAR.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050810",
+  "theme_color": "#050810",
+  "icons": [
+    { "src": "../icons/journal-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../icons/journal-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "../icons/journal-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
